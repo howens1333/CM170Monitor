@@ -11,6 +11,7 @@ A lightweight macOS menu bar utility for collecting Galaxy Audio CM170 sound-lev
 - Sunday recording window: 7:00 AM–12:15 PM (local Mac time).
 - Optional LaunchAgent installation, only when explicitly requested from the menu.
 - Explicit demo mode for testing exports before the meter's USB protocol is identified.
+- Operator name and training-session flag are captured with readings and included in CSV/Excel exports.
 
 ## Hardware integration
 
