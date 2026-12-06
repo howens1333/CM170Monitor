@@ -1,0 +1,59 @@
+name: Build macOS app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build CM170 Monitor
+    runs-on: macos-15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Build release executable
+        run: swift build -c release
+
+      - name: Package macOS app
+        run: |
+          APP="dist/CM170Monitor.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp .build/release/CM170Monitor "$APP/Contents/MacOS/CM170Monitor"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>CM170 Monitor</string>
+            <key>CFBundleDisplayName</key><string>CM170 Monitor</string>
+            <key>CFBundleIdentifier</key><string>com.howens1333.cm170monitor</string>
+            <key>CFBundleExecutable</key><string>CM170Monitor</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>0.1.0</string>
+            <key>CFBundleVersion</key><string>${GITHUB_RUN_NUMBER}</string>
+            <key>LSMinimumSystemVersion</key><string>13.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSPrincipalClass</key><string>NSApplication</string>
+          </dict>
+          </plist>
+          PLIST
+          codesign --force --deep --sign - "$APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" dist/CM170Monitor-macOS.zip
+
+      - name: Upload app
+        uses: actions/upload-artifact@v4
+        with:
+          name: CM170Monitor-macOS
+          path: dist/CM170Monitor-macOS.zip
+          if-no-files-found: error
+          retention-days: 14
