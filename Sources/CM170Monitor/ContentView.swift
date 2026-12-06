@@ -82,6 +82,13 @@ struct MenuContentView: View {
                 Label("Open Data Folder", systemImage: "folder")
             }
 
+            Button {
+                store.generateSampleSession()
+            } label: {
+                Label("Generate 2-Hour Sample Data…", systemImage: "chart.xyaxis.line")
+            }
+            .disabled(store.isRecording)
+
             Divider()
 
             Toggle("Sunday schedule (7:00 AM–12:15 PM)", isOn: $store.scheduleEnabled)
