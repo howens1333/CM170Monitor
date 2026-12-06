@@ -1,19 +1,37 @@
 # CM170 Monitor
 
-A native macOS SwiftUI sound-level monitoring app for the Galaxy Audio CM170.
+A lightweight macOS menu bar utility for collecting Galaxy Audio CM170 sound-level readings and exporting booth-reference reports.
 
 ## Current status
-The first version uses clearly labeled simulated SPL readings. USB communication is intentionally isolated until the CM170's data interface can be identified with a data-capable Mini-B cable.
 
-## Build locally
+- Menu bar controls for starting/stopping sessions and exporting today's report.
+- Local newline-delimited JSON storage in `~/Library/Application Support/CM170 Monitor/Readings`.
+- Excel workbook export with Date, Timestamp, dBA, and a Key Metrics panel.
+- Raw CSV export for analysis.
+- Sunday recording window: 7:00 AM–12:15 PM (local Mac time).
+- Optional LaunchAgent installation, only when explicitly requested from the menu.
+- Explicit demo mode for testing exports before the meter's USB protocol is identified.
+
+## Hardware integration
+
+The current build does not yet read the CM170. The USB interface must first be detected with a data-capable USB Mini-B cable, and its actual communication protocol must be identified. Do not treat demo readings as measurements.
+
+## Scheduling and installation
+
+The app does not install a LaunchAgent automatically. Use the menu's **Automatic startup** option only when you intentionally want it to launch at login. The matching LaunchAgent is stored at:
+
+`~/Library/LaunchAgents/com.howens1333.cm170monitor.plist`
+
+Choose **Remove LaunchAgent** in the menu to unload and remove it. This does not delete recorded data.
+
+The app must be running and the Mac must be awake/logged in for the Sunday schedule to trigger. A missed start is not silently started hours late.
+
+## Build
+
 Requires macOS and Xcode Command Line Tools:
 
 ```sh
 swift build -c release
 ```
 
-## Automated macOS build
-Pushes to `main` and manual workflow dispatches run the GitHub Actions build. The workflow packages `CM170Monitor.app` as a downloadable ZIP artifact.
-
-## Important
-Demo readings are simulated and are not sound measurements. Do not use this build for safety or compliance decisions.
+GitHub Actions builds and packages the menu bar app on pushes to `main`.
