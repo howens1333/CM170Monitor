@@ -32,14 +32,8 @@ struct MenuContentView: View {
 
         Divider()
 
-        Text("Operator: \(store.operatorName.isEmpty ? "Not set" : store.operatorName)")
-            .disabled(true)
-
-        Button("Set Operator…", systemImage: "person.crop.circle") {
-            store.promptForOperator()
-        }
-
-        Toggle("Training session", isOn: $store.trainingSession)
+        TextField("Operator for this session", text: $store.operatorName)
+            .frame(minWidth: 190)
 
         Divider()
 
@@ -67,6 +61,12 @@ struct MenuContentView: View {
                 store.exportTodayCSV()
             }
             .disabled(store.todayCount == 0)
+
+            Divider()
+
+            Button("Combine Selected Days into Annual Report…", systemImage: "calendar") {
+                store.exportCombinedReport()
+            }
         }
 
         Button("Open Data Folder", systemImage: "folder") {
