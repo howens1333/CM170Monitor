@@ -11,7 +11,7 @@ struct SPLReading: Codable, Identifiable {
     let response: String
     let source: String
     let operatorName: String?
-    let trainingSession: Bool
+    let trainingSession: Bool?
 
     init(date: Date = Date(), decibels: Double, weighting: String = "A", response: String = "Slow", source: String = "CM170", operatorName: String? = nil, trainingSession: Bool = false) {
         self.id = UUID()
@@ -184,7 +184,7 @@ final class SPLDataStore: ObservableObject {
         let timeFormatter = DateFormatter()
         timeFormatter.dateFormat = "HH:mm:ss"
         rows += readings.map {
-            "\(dateFormatter.string(from: $0.date)),\(timeFormatter.string(from: $0.date)),\(String(format: "%.2f", $0.decibels)),\($0.weighting),\($0.response),\($0.source),\"\(($0.operatorName ?? "").replacingOccurrences(of: "\"", with: "\"\""))\",\($0.trainingSession ? "Yes" : "No")"
+            "\(dateFormatter.string(from: $0.date)),\(timeFormatter.string(from: $0.date)),\(String(format: "%.2f", $0.decibels)),\($0.weighting),\($0.response),\($0.source),\"\(($0.operatorName ?? "").replacingOccurrences(of: "\"", with: "\"\""))\",\($0.trainingSession == true ? "Yes" : "No")"
         }
         _ = formatter
         do {
@@ -395,7 +395,7 @@ enum XLSXReport {
             ("Duration", formatDuration(duration)),
             ("Total samples", "\(readings.count)"),
             ("Operator", Set(readings.compactMap(\.operatorName)).sorted().joined(separator: ", ").isEmpty ? "Not recorded" : Set(readings.compactMap(\.operatorName)).sorted().joined(separator: ", ")),
-            ("Training session", readings.contains(where: \.trainingSession) ? "Yes" : "No"),
+            ("Training session", readings.contains(where: { $0.trainingSession == true }) ? "Yes" : "No"),
             ("Measurement location", "Booth SPL Reference"),
             ("Data source", Set(readings.map(\.source)).sorted().joined(separator: ", "))
         ]
