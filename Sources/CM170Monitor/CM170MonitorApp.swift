@@ -5,14 +5,10 @@ struct CM170MonitorApp: App {
     @StateObject private var store = SPLDataStore()
 
     var body: some Scene {
-        WindowGroup {
-            ContentView()
+        MenuBarExtra("CM170 Monitor", systemImage: "waveform") {
+            MenuContentView()
                 .environmentObject(store)
-                .frame(minWidth: 900, minHeight: 640)
         }
-        .windowStyle(.titleBar)
-        .commands {
-            CommandGroup(replacing: .newItem) {}
-        }
+        .menuBarExtraStyle(.window)
     }
 }
