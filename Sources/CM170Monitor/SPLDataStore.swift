@@ -91,6 +91,34 @@ final class SPLDataStore: ObservableObject {
         status = latestReading == nil ? "Stopped · no readings received" : "Stopped · data saved"
     }
 
+    func generateSampleSession() {
+        guard !isRecording else {
+            showMessage("Stop recording first", detail: "End the current session before generating a separate sample dataset.")
+            return
+        }
+        do {
+            try fileManager.createDirectory(at: readingsFolder, withIntermediateDirectories: true)
+            let start = calendar.date(bySettingHour: 7, minute: 0, second: 0, of: Date()) ?? Date()
+            let sampleCount = 241 // two hours, sampled every 30 seconds
+            for index in 0..<sampleCount {
+                let elapsed = Double(index) * 30
+                let time = start.addingTimeInterval(elapsed)
+                let broadMovement = sin(Double(index) / 19) * 5.0
+                let songMovement = sin(Double(index) / 5.7) * 2.4
+                let occasionalPeak = (index % 47 == 0 || index % 47 == 1) ? 5.5 : 0
+                let quietGap = (index % 83 >= 65 && index % 83 <= 70) ? -11.0 : 0
+                let value = min(99, max(58, 78 + broadMovement + songMovement + occasionalPeak + quietGap + Double.random(in: -1.8...1.8)))
+                append(SPLReading(date: time, decibels: value, weighting: "A", response: "Slow", source: "DEMO SAMPLE"))
+            }
+            demoMode = false
+            status = "Sample session generated · simulated data only"
+            showMessage("Sample data added", detail: "Added 241 clearly labeled simulated readings covering 7:00–9:00 AM at 30-second intervals. Export today's Excel report or CSV to test the files.")
+        } catch {
+            lastError = error.localizedDescription
+            showMessage("Could not generate sample data", detail: error.localizedDescription)
+        }
+    }
+
     func setDemoMode(_ enabled: Bool) {
         demoMode = enabled
         if isRecording {
