@@ -1,5 +1,7 @@
+import AppKit
 import Foundation
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SPLReading: Identifiable {
     let id = UUID()
@@ -29,16 +31,10 @@ final class SPLDataStore: ObservableObject {
     @Published var weighting = "A"
     @Published var response = "Slow"
     @Published var interval = 1.0
-    @Published var sessionNote = ""
 
     private var timer: Timer?
     private var sessionStart: Date?
     private var values: [Double] = []
-
-    var elapsed: TimeInterval {
-        guard let sessionStart, isRecording else { return 0 }
-        return Date().timeIntervalSince(sessionStart)
-    }
 
     func start() {
         guard !isRecording else { return }
@@ -60,16 +56,15 @@ final class SPLDataStore: ObservableObject {
         timer?.invalidate()
         timer = nil
         isRecording = false
-        let all = values
-        if let start = sessionStart, !all.isEmpty {
+        if let start = sessionStart, !values.isEmpty {
             sessions.insert(
                 SPLSession(
                     startedAt: start,
                     endedAt: Date(),
-                    peak: all.max() ?? 0,
-                    average: all.reduce(0, +) / Double(all.count),
-                    minimum: all.min() ?? 0,
-                    count: all.count
+                    peak: values.max() ?? 0,
+                    average: values.reduce(0, +) / Double(values.count),
+                    minimum: values.min() ?? 0,
+                    count: values.count
                 ),
                 at: 0
             )
@@ -78,12 +73,11 @@ final class SPLDataStore: ObservableObject {
     }
 
     private func generateDemoReading() {
-        // Clearly simulated values; replace with CM170 readings after USB protocol discovery.
+        // Simulated values only. Replace with CM170 readings after USB protocol discovery.
         let drift = sin(Date().timeIntervalSince1970 / 13) * 3.0
         let transient = Double.random(in: -5.5...5.5)
         current = min(110, max(45, 82 + drift + transient))
-        let reading = SPLReading(date: Date(), decibels: current)
-        readings.append(reading)
+        readings.append(SPLReading(date: Date(), decibels: current))
         if readings.count > 240 { readings.removeFirst(readings.count - 240) }
         guard isRecording else { return }
         values.append(current)
