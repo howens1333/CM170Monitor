@@ -193,7 +193,12 @@ struct ContentView: View {
     private var sessionsView: some View {
         VStack(alignment: .leading, spacing: 16) {
             if store.sessions.isEmpty {
-                ContentUnavailableView("No saved sessions", systemImage: "waveform.path", description: Text("Completed recording sessions will appear here."))
+                VStack(spacing: 10) {
+                    Image(systemName: "waveform.path").font(.system(size: 30)).foregroundStyle(.secondary)
+                    Text("No saved sessions").font(.headline)
+                    Text("Completed recording sessions will appear here.").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Spacer()
             } else {
                 List(store.sessions) { session in
