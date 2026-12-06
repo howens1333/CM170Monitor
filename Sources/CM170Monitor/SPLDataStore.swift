@@ -10,14 +10,18 @@ struct SPLReading: Codable, Identifiable {
     let weighting: String
     let response: String
     let source: String
+    let operatorName: String?
+    let trainingSession: Bool
 
-    init(date: Date = Date(), decibels: Double, weighting: String = "A", response: String = "Slow", source: String = "CM170") {
+    init(date: Date = Date(), decibels: Double, weighting: String = "A", response: String = "Slow", source: String = "CM170", operatorName: String? = nil, trainingSession: Bool = false) {
         self.id = UUID()
         self.date = date
         self.decibels = decibels
         self.weighting = weighting
         self.response = response
         self.source = source
+        self.operatorName = operatorName
+        self.trainingSession = trainingSession
     }
 }
 
@@ -30,6 +34,10 @@ final class SPLDataStore: ObservableObject {
     }
     @Published var weighting = "A"
     @Published var response = "Slow"
+    @Published var operatorName = UserDefaults.standard.string(forKey: "operatorName") ?? "" {
+        didSet { UserDefaults.standard.set(operatorName, forKey: "operatorName") }
+    }
+    @Published var trainingSession = false
     @Published var status = "Waiting for CM170"
     @Published var latestReading: SPLReading?
     @Published var todayCount = 0
@@ -38,6 +46,8 @@ final class SPLDataStore: ObservableObject {
     private var sampleTimer: Timer?
     private var scheduleTimer: Timer?
     private var sessionStartedAt: Date?
+    private var activeOperatorName: String?
+    private var activeTrainingSession = false
     private var lastScheduleCheck = Date()
     private let calendar = Calendar.current
     private let fileManager = FileManager.default
@@ -74,6 +84,9 @@ final class SPLDataStore: ObservableObject {
         guard !isRecording else { return }
         isRecording = true
         sessionStartedAt = Date()
+        let selectedOperator = operatorName.trimmingCharacters(in: .whitespacesAndNewlines)
+        activeOperatorName = selectedOperator.isEmpty ? nil : selectedOperator
+        activeTrainingSession = trainingSession
         status = demoMode ? "Recording demo data" : (isScheduled ? "Scheduled session · waiting for CM170" : "Session active · waiting for CM170")
         sampleTimer?.invalidate()
         sampleTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
@@ -88,6 +101,8 @@ final class SPLDataStore: ObservableObject {
         sampleTimer = nil
         isRecording = false
         sessionStartedAt = nil
+        activeOperatorName = nil
+        activeTrainingSession = false
         status = latestReading == nil ? "Stopped · no readings received" : "Stopped · data saved"
     }
 
@@ -108,7 +123,7 @@ final class SPLDataStore: ObservableObject {
                 let occasionalPeak = (index % 47 == 0 || index % 47 == 1) ? 5.5 : 0
                 let quietGap = (index % 83 >= 65 && index % 83 <= 70) ? -11.0 : 0
                 let value = min(99, max(58, 78 + broadMovement + songMovement + occasionalPeak + quietGap + Double.random(in: -1.8...1.8)))
-                append(SPLReading(date: time, decibels: value, weighting: "A", response: "Slow", source: "DEMO SAMPLE"))
+                append(SPLReading(date: time, decibels: value, weighting: "A", response: "Slow", source: "DEMO SAMPLE", operatorName: operatorName.isEmpty ? nil : operatorName, trainingSession: trainingSession))
             }
             demoMode = false
             status = "Sample session generated · simulated data only"
@@ -130,7 +145,7 @@ final class SPLDataStore: ObservableObject {
     // Hardware integration will call this after the CM170 protocol is identified.
     func receiveMeterReading(_ decibels: Double, weighting: String = "A", response: String = "Slow") {
         guard isRecording, decibels.isFinite, (0...160).contains(decibels) else { return }
-        append(SPLReading(decibels: decibels, weighting: weighting, response: response))
+        append(SPLReading(decibels: decibels, weighting: weighting, response: response, operatorName: activeOperatorName, trainingSession: activeTrainingSession))
     }
 
     func exportTodayWorkbook() {
@@ -163,13 +178,13 @@ final class SPLDataStore: ObservableObject {
         panel.nameFieldStringValue = "Booth-SPL-Raw-\(Self.dayKey(Date())).csv"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let formatter = ISO8601DateFormatter()
-        var rows = ["Date,Timestamp,dBA,Weighting,Response,Source"]
+        var rows = ["Date,Timestamp,dBA,Weighting,Response,Source,Operator,Training"]
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyy-MM-dd"
         let timeFormatter = DateFormatter()
         timeFormatter.dateFormat = "HH:mm:ss"
         rows += readings.map {
-            "\(dateFormatter.string(from: $0.date)),\(timeFormatter.string(from: $0.date)),\(String(format: "%.2f", $0.decibels)),\($0.weighting),\($0.response),\($0.source)"
+            "\(dateFormatter.string(from: $0.date)),\(timeFormatter.string(from: $0.date)),\(String(format: "%.2f", $0.decibels)),\($0.weighting),\($0.response),\($0.source),\"\(($0.operatorName ?? "").replacingOccurrences(of: "\"", with: "\"\""))\",\($0.trainingSession ? "Yes" : "No")"
         }
         _ = formatter
         do {
@@ -179,6 +194,22 @@ final class SPLDataStore: ObservableObject {
             lastError = error.localizedDescription
             showMessage("Export failed", detail: error.localizedDescription)
         }
+    }
+
+    func promptForOperator() {
+        let alert = NSAlert()
+        alert.messageText = "Set Sound Operator"
+        alert.informativeText = "The operator name will be saved with readings in the next recording session."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+
+        let field = NSTextField(string: operatorName)
+        field.placeholderString = "Operator name"
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        alert.accessoryView = field
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        operatorName = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func openDataFolder() {
@@ -279,7 +310,7 @@ final class SPLDataStore: ObservableObject {
         guard isRecording, demoMode else { return }
         let drift = sin(Date().timeIntervalSince1970 / 17) * 2.5
         let value = min(105, max(55, 78 + drift + Double.random(in: -3.5...3.5)))
-        append(SPLReading(decibels: value, weighting: weighting, response: response, source: "DEMO"))
+        append(SPLReading(decibels: value, weighting: weighting, response: response, source: "DEMO", operatorName: activeOperatorName, trainingSession: activeTrainingSession))
         status = "Recording demo data · not a real measurement"
     }
 
@@ -363,6 +394,8 @@ enum XLSXReport {
             ("L90", String(format: "%.2f dBA", percentile(values, 0.10))),
             ("Duration", formatDuration(duration)),
             ("Total samples", "\(readings.count)"),
+            ("Operator", Set(readings.compactMap(\.operatorName)).sorted().joined(separator: ", ").isEmpty ? "Not recorded" : Set(readings.compactMap(\.operatorName)).sorted().joined(separator: ", ")),
+            ("Training session", readings.contains(where: \.trainingSession) ? "Yes" : "No"),
             ("Measurement location", "Booth SPL Reference"),
             ("Data source", Set(readings.map(\.source)).sorted().joined(separator: ", "))
         ]
