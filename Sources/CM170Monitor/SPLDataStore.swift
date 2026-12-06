@@ -25,7 +25,9 @@ struct SPLReading: Codable, Identifiable {
 final class SPLDataStore: ObservableObject {
     @Published var isRecording = false
     @Published var demoMode = false
-    @Published var scheduleEnabled = true
+    @Published var scheduleEnabled = UserDefaults.standard.object(forKey: "scheduleEnabled") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(scheduleEnabled, forKey: "scheduleEnabled") }
+    }
     @Published var weighting = "A"
     @Published var response = "Slow"
     @Published var status = "Waiting for CM170"
@@ -229,7 +231,9 @@ final class SPLDataStore: ObservableObject {
         let components = calendar.dateComponents([.weekday, .hour, .minute], from: now)
         guard components.weekday == 1, let hour = components.hour, let minute = components.minute else { return }
 
-        if hour == 12 && minute >= 15 && isRecording {
+        let start = Self.todayAt(hour: 7, minute: 0, calendar: calendar)
+        let end = Self.todayAt(hour: 12, minute: 15, calendar: calendar)
+        if now >= end && isRecording {
             stopRecording()
             status = "Sunday session completed"
             return
@@ -237,8 +241,7 @@ final class SPLDataStore: ObservableObject {
 
         // Only trigger at the scheduled boundary. This prevents a late app launch or wake
         // from silently starting a recording hours after the service began.
-        let crossedStart = lastScheduleCheck < Self.todayAt(hour: 7, minute: 0, calendar: calendar) &&
-            now >= Self.todayAt(hour: 7, minute: 0, calendar: calendar)
+        let crossedStart = lastScheduleCheck < start && now >= start
         if crossedStart && now.timeIntervalSince(lastScheduleCheck) <= 60 && !isRecording {
             startRecording(isScheduled: true)
         }
