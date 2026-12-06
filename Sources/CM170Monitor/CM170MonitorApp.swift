@@ -9,6 +9,8 @@ struct CM170MonitorApp: App {
             MenuContentView()
                 .environmentObject(store)
         }
-        .menuBarExtraStyle(.window)
+        // Use the system menu presentation instead of a custom popover window.
+        // This keeps the utility compact and consistent with native macOS menu extras.
+        .menuBarExtraStyle(.menu)
     }
 }
