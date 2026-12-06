@@ -212,7 +212,7 @@ final class SPLDataStore: ObservableObject {
         panel.nameFieldStringValue = "Booth-SPL-Raw-\(Self.dayKey(Date())).csv"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let formatter = ISO8601DateFormatter()
-        var rows = ["Date,Timestamp,dBA,Weighting,Response,Source,Operator,Training"]
+        var rows = ["Date,Timestamp,dBA,Weighting,Response,Source,Operator"]
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyy-MM-dd"
         let timeFormatter = DateFormatter()
