@@ -32,6 +32,17 @@ struct MenuContentView: View {
 
         Divider()
 
+        Text("Operator: \(store.operatorName.isEmpty ? "Not set" : store.operatorName)")
+            .disabled(true)
+
+        Button("Set Operator…", systemImage: "person.crop.circle") {
+            store.promptForOperator()
+        }
+
+        Toggle("Training session", isOn: $store.trainingSession)
+
+        Divider()
+
         if store.isRecording {
             Button {
                 store.stopRecording()
