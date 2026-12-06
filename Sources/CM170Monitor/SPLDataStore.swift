@@ -11,9 +11,8 @@ struct SPLReading: Codable, Identifiable {
     let response: String
     let source: String
     let operatorName: String?
-    let trainingSession: Bool?
 
-    init(date: Date = Date(), decibels: Double, weighting: String = "A", response: String = "Slow", source: String = "CM170", operatorName: String? = nil, trainingSession: Bool = false) {
+    init(date: Date = Date(), decibels: Double, weighting: String = "A", response: String = "Slow", source: String = "CM170", operatorName: String? = nil) {
         self.id = UUID()
         self.date = date
         self.decibels = decibels
@@ -21,7 +20,6 @@ struct SPLReading: Codable, Identifiable {
         self.response = response
         self.source = source
         self.operatorName = operatorName
-        self.trainingSession = trainingSession
     }
 }
 
@@ -37,7 +35,6 @@ final class SPLDataStore: ObservableObject {
     @Published var operatorName = UserDefaults.standard.string(forKey: "operatorName") ?? "" {
         didSet { UserDefaults.standard.set(operatorName, forKey: "operatorName") }
     }
-    @Published var trainingSession = false
     @Published var status = "Waiting for CM170"
     @Published var latestReading: SPLReading?
     @Published var todayCount = 0
@@ -47,7 +44,6 @@ final class SPLDataStore: ObservableObject {
     private var scheduleTimer: Timer?
     private var sessionStartedAt: Date?
     private var activeOperatorName: String?
-    private var activeTrainingSession = false
     private var lastScheduleCheck = Date()
     private let calendar = Calendar.current
     private let fileManager = FileManager.default
@@ -86,7 +82,6 @@ final class SPLDataStore: ObservableObject {
         sessionStartedAt = Date()
         let selectedOperator = operatorName.trimmingCharacters(in: .whitespacesAndNewlines)
         activeOperatorName = selectedOperator.isEmpty ? nil : selectedOperator
-        activeTrainingSession = trainingSession
         status = demoMode ? "Recording demo data" : (isScheduled ? "Scheduled session · waiting for CM170" : "Session active · waiting for CM170")
         sampleTimer?.invalidate()
         sampleTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
@@ -102,7 +97,6 @@ final class SPLDataStore: ObservableObject {
         isRecording = false
         sessionStartedAt = nil
         activeOperatorName = nil
-        activeTrainingSession = false
         status = latestReading == nil ? "Stopped · no readings received" : "Stopped · data saved"
     }
 
@@ -123,7 +117,7 @@ final class SPLDataStore: ObservableObject {
                 let occasionalPeak = (index % 47 == 0 || index % 47 == 1) ? 5.5 : 0
                 let quietGap = (index % 83 >= 65 && index % 83 <= 70) ? -11.0 : 0
                 let value = min(99, max(58, 78 + broadMovement + songMovement + occasionalPeak + quietGap + Double.random(in: -1.8...1.8)))
-                append(SPLReading(date: time, decibels: value, weighting: "A", response: "Slow", source: "DEMO SAMPLE", operatorName: operatorName.isEmpty ? nil : operatorName, trainingSession: trainingSession))
+                append(SPLReading(date: time, decibels: value, weighting: "A", response: "Slow", source: "DEMO SAMPLE", operatorName: operatorName.isEmpty ? nil : operatorName))
             }
             demoMode = false
             status = "Sample session generated · simulated data only"
@@ -145,7 +139,7 @@ final class SPLDataStore: ObservableObject {
     // Hardware integration will call this after the CM170 protocol is identified.
     func receiveMeterReading(_ decibels: Double, weighting: String = "A", response: String = "Slow") {
         guard isRecording, decibels.isFinite, (0...160).contains(decibels) else { return }
-        append(SPLReading(decibels: decibels, weighting: weighting, response: response, operatorName: activeOperatorName, trainingSession: activeTrainingSession))
+        append(SPLReading(decibels: decibels, weighting: weighting, response: response, operatorName: activeOperatorName))
     }
 
     func exportTodayWorkbook() {
@@ -167,6 +161,46 @@ final class SPLDataStore: ObservableObject {
         }
     }
 
+    func exportCombinedReport() {
+        let openPanel = NSOpenPanel()
+        openPanel.title = "Select Daily Reading Files"
+        openPanel.message = "Choose the daily .jsonl files to combine into one report."
+        openPanel.allowedContentTypes = [UTType(filenameExtension: "jsonl") ?? .data]
+        openPanel.allowsMultipleSelection = true
+        openPanel.canChooseDirectories = false
+        openPanel.canChooseFiles = true
+        guard openPanel.runModal() == .OK, !openPanel.urls.isEmpty else { return }
+
+        let selectedURLs = openPanel.urls
+        let readings = selectedURLs.flatMap { url -> [SPLReading] in
+            guard let contents = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+            return contents.split(separator: "\n").compactMap { line in
+                guard let data = String(line).data(using: .utf8) else { return nil }
+                return try? JSONDecoder().decode(SPLReading.self, from: data)
+            }
+        }.sorted { $0.date < $1.date }
+
+        guard !readings.isEmpty else {
+            showMessage("No readings found", detail: "The selected files did not contain any readable CM170 records.")
+            return
+        }
+
+        let firstDay = Self.dayKey(readings.first!.date)
+        let lastDay = Self.dayKey(readings.last!.date)
+        let savePanel = NSSavePanel()
+        savePanel.allowedContentTypes = [UTType(filenameExtension: "xlsx") ?? .data]
+        savePanel.nameFieldStringValue = "CM170-Combined-Report-\(firstDay)-to-\(lastDay).xlsx"
+        guard savePanel.runModal() == .OK, let destination = savePanel.url else { return }
+
+        do {
+            try XLSXReport.write(readings: readings, to: destination)
+            showMessage("Combined report exported", detail: "Combined \(selectedURLs.count) files and \(readings.count) readings into \(destination.lastPathComponent).")
+        } catch {
+            lastError = error.localizedDescription
+            showMessage("Combined report failed", detail: error.localizedDescription)
+        }
+    }
+
     func exportTodayCSV() {
         let readings = loadReadings(for: Date())
         guard !readings.isEmpty else {
@@ -184,7 +218,7 @@ final class SPLDataStore: ObservableObject {
         let timeFormatter = DateFormatter()
         timeFormatter.dateFormat = "HH:mm:ss"
         rows += readings.map {
-            "\(dateFormatter.string(from: $0.date)),\(timeFormatter.string(from: $0.date)),\(String(format: "%.2f", $0.decibels)),\($0.weighting),\($0.response),\($0.source),\"\(($0.operatorName ?? "").replacingOccurrences(of: "\"", with: "\"\""))\",\($0.trainingSession == true ? "Yes" : "No")"
+            "\(dateFormatter.string(from: $0.date)),\(timeFormatter.string(from: $0.date)),\(String(format: "%.2f", $0.decibels)),\($0.weighting),\($0.response),\($0.source),\"\(($0.operatorName ?? "").replacingOccurrences(of: "\"", with: "\"\""))\""
         }
         _ = formatter
         do {
@@ -194,22 +228,6 @@ final class SPLDataStore: ObservableObject {
             lastError = error.localizedDescription
             showMessage("Export failed", detail: error.localizedDescription)
         }
-    }
-
-    func promptForOperator() {
-        let alert = NSAlert()
-        alert.messageText = "Set Sound Operator"
-        alert.informativeText = "The operator name will be saved with readings in the next recording session."
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-
-        let field = NSTextField(string: operatorName)
-        field.placeholderString = "Operator name"
-        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
-        alert.accessoryView = field
-
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        operatorName = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func openDataFolder() {
@@ -310,7 +328,7 @@ final class SPLDataStore: ObservableObject {
         guard isRecording, demoMode else { return }
         let drift = sin(Date().timeIntervalSince1970 / 17) * 2.5
         let value = min(105, max(55, 78 + drift + Double.random(in: -3.5...3.5)))
-        append(SPLReading(decibels: value, weighting: weighting, response: response, source: "DEMO", operatorName: activeOperatorName, trainingSession: activeTrainingSession))
+        append(SPLReading(decibels: value, weighting: weighting, response: response, source: "DEMO", operatorName: activeOperatorName))
         status = "Recording demo data · not a real measurement"
     }
 
@@ -395,7 +413,6 @@ enum XLSXReport {
             ("Duration", formatDuration(duration)),
             ("Total samples", "\(readings.count)"),
             ("Operator", Set(readings.compactMap(\.operatorName)).sorted().joined(separator: ", ").isEmpty ? "Not recorded" : Set(readings.compactMap(\.operatorName)).sorted().joined(separator: ", ")),
-            ("Training session", readings.contains(where: { $0.trainingSession == true }) ? "Yes" : "No"),
             ("Measurement location", "Booth SPL Reference"),
             ("Data source", Set(readings.map(\.source)).sorted().joined(separator: ", "))
         ]
@@ -406,16 +423,17 @@ enum XLSXReport {
         timeFormatter.dateFormat = "h:mm:ss a"
 
         var rows: [String] = []
-        rows.append("<row r=\"1\">\(inlineCell("A1", "Date", style: 1))\(inlineCell("B1", "Timestamp", style: 1))\(inlineCell("C1", "dBA", style: 1))\(inlineCell("E1", "Key Metrics", style: 1))\(inlineCell("F1", "Value", style: 1))</row>")
+        rows.append("<row r=\"1\">\(inlineCell("A1", "Date", style: 1))\(inlineCell("B1", "Timestamp", style: 1))\(inlineCell("C1", "dBA", style: 1))\(inlineCell("D1", "Operator", style: 1))\(inlineCell("F1", "Key Metrics", style: 1))\(inlineCell("G1", "Value", style: 1))</row>")
         for (index, reading) in readings.enumerated() {
             let row = index + 2
             var xml = "<row r=\"\(row)\">"
             xml += inlineCell("A\(row)", dateFormatter.string(from: reading.date))
             xml += inlineCell("B\(row)", timeFormatter.string(from: reading.date))
             xml += numberCell("C\(row)", reading.decibels, style: 2)
+            xml += inlineCell("D\(row)", reading.operatorName ?? "Not recorded")
             if index < metrics.count {
-                xml += inlineCell("E\(row)", metrics[index].0)
-                xml += inlineCell("F\(row)", metrics[index].1)
+                xml += inlineCell("F\(row)", metrics[index].0)
+                xml += inlineCell("G\(row)", metrics[index].1)
             }
             xml += "</row>"
             rows.append(xml)
@@ -425,9 +443,9 @@ enum XLSXReport {
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
           <sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
-          <cols><col min="1" max="1" width="13" customWidth="1"/><col min="2" max="2" width="17" customWidth="1"/><col min="3" max="3" width="12" customWidth="1"/><col min="4" max="4" width="3" customWidth="1"/><col min="5" max="5" width="22" customWidth="1"/><col min="6" max="6" width="22" customWidth="1"/></cols>
+          <cols><col min="1" max="1" width="13" customWidth="1"/><col min="2" max="2" width="17" customWidth="1"/><col min="3" max="3" width="12" customWidth="1"/><col min="4" max="4" width="22" customWidth="1"/><col min="5" max="5" width="3" customWidth="1"/><col min="6" max="6" width="22" customWidth="1"/><col min="7" max="7" width="22" customWidth="1"/></cols>
           <sheetData>\(rows.joined())</sheetData>
-          <autoFilter ref="A1:C\(readings.count + 1)"/>
+          <autoFilter ref="A1:D\(readings.count + 1)"/>
         </worksheet>
         """
 
