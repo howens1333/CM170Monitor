@@ -54,6 +54,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: CM170Monitor-macOS
-          path: dist/CM170Monitor-macOS.zip
+          path: dist/CM170Monitor.app
           if-no-files-found: error
           retention-days: 14
