@@ -1,6 +1,7 @@
 import Combine
 import Foundation
 import IOKit.hid
+import IOKit.hidsystem
 
 @MainActor
 final class CM170HIDMonitor: ObservableObject {
@@ -12,6 +13,10 @@ final class CM170HIDMonitor: ObservableObject {
     @Published private(set) var lastResponse = "No protocol response yet"
     @Published private(set) var lastTransportError: String?
     @Published private(set) var hidDiagnostics = "No HID input callbacks observed"
+    @Published private(set) var inputMonitoringPermission = "Unknown"
+    @Published private(set) var deviceAccessRequirement = "Not determined"
+    @Published private(set) var deviceDescriptorSummary = "Not detected"
+    @Published private(set) var lastTransportStage = "No HID transaction sent"
     private var inputCallbackCount = 0
     private var recentHIDReports: [String] = []
 
@@ -21,7 +26,6 @@ final class CM170HIDMonitor: ObservableObject {
     private var pollTimer: Timer?
     private var transactionTimeout: Timer?
     private var activeDevice: IOHIDDevice?
-    private var inputReportBuffer: UnsafeMutablePointer<UInt8>?
     private var session = CM170ProtocolSession()
     private var responseBuffer: [UInt8] = []
     private var nextSequence: UInt8 = 0
@@ -53,11 +57,43 @@ final class CM170HIDMonitor: ObservableObject {
             kIOHIDProductIDKey as String: 0xE000
         ]
         IOHIDManagerSetDeviceMatching(newManager, matching as CFDictionary)
+
+        // Register at the manager level so IOKit owns appropriately-sized
+        // per-device input buffers and applies the callback to hot-plugged devices.
+        IOHIDManagerRegisterInputReportCallback(
+            newManager,
+            { context, result, _, reportType, reportID, report, reportLength in
+                guard let context else { return }
+                let monitor = Unmanaged<CM170HIDMonitor>
+                    .fromOpaque(context)
+                    .takeUnretainedValue()
+                let bytes: [UInt8]
+                if reportLength > 0, let report {
+                    bytes = Array(UnsafeBufferPointer(start: report, count: Int(reportLength)))
+                } else {
+                    bytes = []
+                }
+                Task { @MainActor in
+                    monitor.handleInputReport(
+                        bytes,
+                        result: result,
+                        reportType: reportType,
+                        reportID: reportID
+                    )
+                }
+            },
+            Unmanaged.passUnretained(self).toOpaque()
+        )
+
+        // Menus and popovers run the main loop in tracking modes as well as
+        // default mode. Common modes keep HID input flowing while the menu is open.
         IOHIDManagerScheduleWithRunLoop(
             newManager,
             CFRunLoopGetMain(),
-            CFRunLoopMode.defaultMode.rawValue
+            CFRunLoopMode.commonModes.rawValue
         )
+
+        updateInputMonitoringPermission()
 
         let result = IOHIDManagerOpen(
             newManager,
@@ -70,7 +106,7 @@ final class CM170HIDMonitor: ObservableObject {
 
         manager = newManager
         refreshConnection()
-        discoveryTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        discoveryTimer = scheduleTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshConnection() }
         }
     }
@@ -81,9 +117,6 @@ final class CM170HIDMonitor: ObservableObject {
         guard let device = devices.first else {
             if activeDevice != nil {
                 stopLiveMonitoring()
-                if let activeDevice {
-                    endInputMonitoring(with: activeDevice)
-                }
                 activeDevice = nil
                 session.deviceDisconnected()
                 lastResponse = "No protocol response yet"
@@ -91,6 +124,8 @@ final class CM170HIDMonitor: ObservableObject {
             isConnected = false
             isIdentified = false
             productName = "CM-170"
+            deviceAccessRequirement = "Not detected"
+            deviceDescriptorSummary = "Not detected"
             status = "CM-170 not detected"
             return
         }
@@ -102,65 +137,63 @@ final class CM170HIDMonitor: ObservableObject {
 
         productName = name.flatMap { $0.isEmpty ? nil : $0 } ?? "CM-170"
         isConnected = true
+        deviceDescriptorSummary = describeDevice(device)
 
-        if activeDevice == nil {
+        let isDifferentDevice: Bool
+        if let activeDevice {
+            isDifferentDevice = !CFEqual(activeDevice as CFTypeRef, device as CFTypeRef)
+        } else {
+            isDifferentDevice = true
+        }
+
+        // A quick unplug/replug can occur between two discovery timer ticks.
+        // Compare device identity, not just whether the device set is nonempty.
+        if isDifferentDevice {
+            if activeDevice != nil {
+                stopLiveMonitoring()
+                session.deviceDisconnected()
+            }
             activeDevice = device
             session.deviceConnected()
             lastTransportError = nil
-            beginInputMonitoring(with: device)
             status = "USB connected · ready to identify"
         }
     }
 
-    private func beginInputMonitoring(with device: IOHIDDevice) {
-        guard inputReportBuffer == nil else { return }
-        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 32)
-        buffer.initialize(repeating: 0, count: 32)
-        inputReportBuffer = buffer
-
-        IOHIDDeviceRegisterInputReportCallback(
-            device,
-            buffer,
-            32,
-            { context, result, _, _, _, report, reportLength in
-                guard let context else { return }
-                let monitor = Unmanaged<CM170HIDMonitor>
-                    .fromOpaque(context)
-                    .takeUnretainedValue()
-                let bytes: [UInt8]
-                if reportLength > 0 {
-                    bytes = Array(UnsafeBufferPointer(start: report, count: Int(reportLength)))
-                } else {
-                    bytes = []
-                }
-                Task { @MainActor in
-                    monitor.handleInputReport(bytes, result: result)
-                }
-            },
-            Unmanaged.passUnretained(self).toOpaque()
-        )
-
-        IOHIDDeviceScheduleWithRunLoop(
-            device,
-            CFRunLoopGetMain(),
-            CFRunLoopMode.defaultMode.rawValue
-        )
-
+    private func updateInputMonitoringPermission() {
+        let access = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)
+        switch access {
+        case kIOHIDAccessTypeGranted:
+            inputMonitoringPermission = "Granted"
+        case kIOHIDAccessTypeDenied:
+            inputMonitoringPermission = "Denied"
+        case kIOHIDAccessTypeUnknown:
+            inputMonitoringPermission = "Not yet decided"
+        default:
+            inputMonitoringPermission = "Unknown status (\(access.rawValue))"
+        }
     }
 
-    /// Stop callbacks before releasing the memory registered with IOKit.
-    /// The buffer must be recreated if the meter is unplugged and reconnected.
-    private func endInputMonitoring(with device: IOHIDDevice) {
-        IOHIDDeviceUnscheduleFromRunLoop(
-            device,
-            CFRunLoopGetMain(),
-            CFRunLoopMode.defaultMode.rawValue
-        )
-        if let buffer = inputReportBuffer {
-            buffer.deinitialize(count: 32)
-            buffer.deallocate()
-            inputReportBuffer = nil
+    private func describeDevice(_ device: IOHIDDevice) -> String {
+        func number(_ key: String) -> String {
+            guard let value = IOHIDDeviceGetProperty(device, key as CFString) as? NSNumber else {
+                return "not reported"
+            }
+            return String(format: "0x%X", value.uint32Value)
         }
+
+        let usagePage = number("PrimaryUsagePage")
+        let usage = number("PrimaryUsage")
+        let maxInput = number("MaxInputReportSize")
+        if let requiresTCC = IOHIDDeviceGetProperty(
+            device,
+            "RequiresTCCAuthorization" as CFString
+        ) as? NSNumber {
+            deviceAccessRequirement = requiresTCC.boolValue ? "Yes" : "No"
+        } else {
+            deviceAccessRequirement = "Not reported"
+        }
+        return "Usage page \(usagePage) · usage \(usage) · max input report \(maxInput) bytes"
     }
 
     /// Sends the known SE323 K identification request. This is deliberately
@@ -177,11 +210,13 @@ final class CM170HIDMonitor: ObservableObject {
 
         do {
             let transaction = try session.identificationTransaction()
-            try send(transaction, to: device)
+            // Arm the response state before writing; an unusually fast device
+            // response must never arrive while the transaction is still "idle".
             try session.identificationRequestWasSent()
-            beginTransaction(.identification, timeout: 2.0)
+            beginTransaction(.identification, timeout: 3.0)
             status = "Sending identification request…"
             lastTransportError = nil
+            try send(transaction, to: device)
         } catch {
             failTransaction(error.localizedDescription)
         }
@@ -217,6 +252,10 @@ final class CM170HIDMonitor: ObservableObject {
             "Status: \(status)",
             "Last response: \(lastResponse)",
             "USB error: \(lastTransportError ?? "None")",
+            "Last transport stage: \(lastTransportStage)",
+            "Input Monitoring permission: \(inputMonitoringPermission)",
+            "Device requires Input Monitoring: \(deviceAccessRequirement)",
+            "HID descriptor: \(deviceDescriptorSummary)",
             "",
             "Recent HID reports:",
             hidDiagnostics
@@ -237,33 +276,36 @@ final class CM170HIDMonitor: ObservableObject {
         let sequence = nextSequence
         do {
             let transaction = try session.livePollTransaction(sequence: sequence)
-            try send(transaction, to: device)
             try session.livePollRequestWasSent(sequence: sequence)
-            beginTransaction(.live(sequence: sequence), timeout: 2.0)
+            beginTransaction(.live(sequence: sequence), timeout: 3.0)
+            try send(transaction, to: device)
         } catch {
             failTransaction(error.localizedDescription)
         }
     }
 
     private func send(_ transaction: CM170HIDTransaction, to device: IOHIDDevice) throws {
-        // macOS IOKit receives the report ID as a separate argument. The CM-170
-        // descriptor declares no report IDs, so report ID 0 is passed separately
-        // and is not duplicated in either report buffer.
+        // The manager callback is armed before this ordered three-report sequence.
+        // macOS receives report ID 0 separately because the device has no report IDs.
+        lastTransportStage = "Writing command feature report"
         try setReport(
             device,
             type: kIOHIDReportTypeFeature,
             bytes: transaction.writeCommandFeaturePayload
         )
+        lastTransportStage = "Writing command output report"
         try setReport(
             device,
             type: kIOHIDReportTypeOutput,
             bytes: transaction.outputCommandPayload
         )
+        lastTransportStage = "Requesting input data feature report"
         try setReport(
             device,
             type: kIOHIDReportTypeFeature,
             bytes: transaction.readDataFeaturePayload
         )
+        lastTransportStage = "All three HID reports accepted by IOKit"
     }
 
     private func setReport(
@@ -288,13 +330,23 @@ final class CM170HIDMonitor: ObservableObject {
         }
     }
 
+    private func scheduleTimer(
+        withTimeInterval interval: TimeInterval,
+        repeats: Bool,
+        block: @escaping (Timer) -> Void
+    ) -> Timer {
+        let timer = Timer(timeInterval: interval, repeats: repeats, block: block)
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }
+
     private func beginTransaction(_ kind: TransactionKind, timeout: TimeInterval) {
         transactionGeneration &+= 1
         let generation = transactionGeneration
         transactionKind = kind
         responseBuffer.removeAll(keepingCapacity: true)
         transactionTimeout?.invalidate()
-        transactionTimeout = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
+        transactionTimeout = scheduleTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.transactionGeneration == generation else { return }
                 let expectedLength: Int
@@ -315,7 +367,12 @@ final class CM170HIDMonitor: ObservableObject {
         }
     }
 
-    private func handleInputReport(_ bytes: [UInt8], result: IOReturn) {
+    private func handleInputReport(
+        _ bytes: [UInt8],
+        result: IOReturn,
+        reportType: IOHIDReportType,
+        reportID: UInt32
+    ) {
         inputCallbackCount += 1
         let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
         let phase: String
@@ -327,7 +384,7 @@ final class CM170HIDMonitor: ObservableObject {
         case nil:
             phase = "IDLE"
         }
-        let reportLine = "Input #\(inputCallbackCount) [\(phase)] · IOKit \(result) · \(bytes.count) bytes · \(hex.isEmpty ? "no payload" : hex)"
+        let reportLine = "Input #\(inputCallbackCount) [\(phase)] · IOKit \(result) · type \(reportType.rawValue) · ID \(reportID) · \(bytes.count) bytes · \(hex.isEmpty ? "no payload" : hex)"
         recentHIDReports.append(reportLine)
         if recentHIDReports.count > 6 {
             recentHIDReports.removeFirst(recentHIDReports.count - 6)
@@ -386,7 +443,7 @@ final class CM170HIDMonitor: ObservableObject {
                 pollTimer?.invalidate()
                 // Keep USB traffic conservative while the device protocol is still
                 // being characterized. A live poll sends three HID reports.
-                pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+                pollTimer = scheduleTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
                     Task { @MainActor in self?.beginLivePoll() }
                 }
                 beginLivePoll()
@@ -426,24 +483,13 @@ final class CM170HIDMonitor: ObservableObject {
         discoveryTimer?.invalidate()
         pollTimer?.invalidate()
         transactionTimeout?.invalidate()
-        if let activeDevice {
-            IOHIDDeviceUnscheduleFromRunLoop(
-                activeDevice,
-                CFRunLoopGetMain(),
-                CFRunLoopMode.defaultMode.rawValue
-            )
-        }
         if let manager {
             IOHIDManagerUnscheduleFromRunLoop(
                 manager,
                 CFRunLoopGetMain(),
-                CFRunLoopMode.defaultMode.rawValue
+                CFRunLoopMode.commonModes.rawValue
             )
             IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-        }
-        if let inputReportBuffer {
-            inputReportBuffer.deinitialize(count: 32)
-            inputReportBuffer.deallocate()
         }
     }
 }
