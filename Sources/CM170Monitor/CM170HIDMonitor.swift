@@ -68,7 +68,7 @@ final class CM170HIDMonitor: ObservableObject {
                     .fromOpaque(context)
                     .takeUnretainedValue()
                 let bytes: [UInt8]
-                if reportLength > 0, let report {
+                if reportLength > 0 {
                     bytes = Array(UnsafeBufferPointer(start: report, count: Int(reportLength)))
                 } else {
                     bytes = []
@@ -333,7 +333,7 @@ final class CM170HIDMonitor: ObservableObject {
     private func scheduleTimer(
         withTimeInterval interval: TimeInterval,
         repeats: Bool,
-        block: @escaping (Timer) -> Void
+        block: @escaping @Sendable (Timer) -> Void
     ) -> Timer {
         let timer = Timer(timeInterval: interval, repeats: repeats, block: block)
         RunLoop.main.add(timer, forMode: .common)
