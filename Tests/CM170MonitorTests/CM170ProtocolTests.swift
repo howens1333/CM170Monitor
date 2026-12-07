@@ -121,6 +121,82 @@ final class CM170ProtocolTests: XCTestCase {
         }
     }
 
+    func testSessionRequiresIdentificationBeforePolling() throws {
+        var session = CM170ProtocolSession()
+        session.deviceConnected()
+
+        XCTAssertEqual(session.state, .readyForIdentification)
+        XCTAssertThrowsError(try session.livePollTransaction(sequence: 1))
+
+        let transaction = try session.identificationTransaction()
+        XCTAssertEqual(transaction.expectedResponseLength, 32)
+        XCTAssertEqual(transaction.outputCommandPayload, [0x07, 0x02, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x03])
+
+        try session.identificationRequestWasSent()
+        XCTAssertEqual(session.state, .awaitingIdentification)
+        XCTAssertThrowsError(try session.livePollTransaction(sequence: 1))
+    }
+
+    func testSessionOnlyEnablesPollingAfterValidIdentification() throws {
+        var session = CM170ProtocolSession()
+        session.deviceConnected()
+        _ = try session.identificationTransaction()
+        try session.identificationRequestWasSent()
+
+        var identification = [UInt8](repeating: 0, count: 32)
+        identification[0] = 0x04
+        identification[23...25] = ArraySlice("323".utf8)
+        identification[31] = 0x05
+        try session.acceptIdentificationResponse(identification)
+
+        XCTAssertEqual(session.state, .identified)
+        let poll = try session.livePollTransaction(sequence: 0x31)
+        XCTAssertEqual(poll.outputCommandPayload, [0x07, 0x02, 0x41, 0x00, 0x00, 0x00, 0x31, 0x03])
+    }
+
+    func testSessionRejectsInvalidIdentificationAndDoesNotEnablePolling() throws {
+        var session = CM170ProtocolSession()
+        session.deviceConnected()
+        try session.identificationRequestWasSent()
+
+        XCTAssertThrowsError(try session.acceptIdentificationResponse([UInt8](repeating: 0, count: 32)))
+        XCTAssertEqual(session.state, .awaitingIdentification)
+        XCTAssertThrowsError(try session.livePollTransaction(sequence: 1))
+    }
+
+    func testSessionAcceptsOnlyMatchingLiveSequence() throws {
+        var session = CM170ProtocolSession()
+        session.deviceConnected()
+        try session.identificationRequestWasSent()
+
+        var identification = [UInt8](repeating: 0, count: 32)
+        identification[0] = 0x04
+        identification[23...25] = ArraySlice("323".utf8)
+        identification[31] = 0x05
+        try session.acceptIdentificationResponse(identification)
+
+        try session.livePollRequestWasSent(sequence: 0x22)
+        XCTAssertThrowsError(try session.acceptLiveResponse(makeLiveResponse(sequence: 0x23)))
+        XCTAssertEqual(session.state, .awaitingLiveResponse(sequence: 0x22))
+
+        var response = makeLiveResponse(sequence: 0x22)
+        response[5] = 0x02
+        response[6] = 0x58
+        let reading = try session.acceptLiveResponse(response)
+        XCTAssertEqual(reading.decibels, 60.0, accuracy: 0.001)
+        XCTAssertEqual(session.state, .identified)
+    }
+
+    func testDisconnectResetsSessionState() throws {
+        var session = CM170ProtocolSession()
+        session.deviceConnected()
+        try session.identificationRequestWasSent()
+        session.deviceDisconnected()
+
+        XCTAssertEqual(session.state, .disconnected)
+        XCTAssertThrowsError(try session.identificationTransaction())
+    }
+
     private func makeLiveResponse(sequence: UInt8) -> [UInt8] {
         var response = [UInt8](repeating: 0, count: 32)
         response[0] = 0x02
