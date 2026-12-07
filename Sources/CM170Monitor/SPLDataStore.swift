@@ -76,6 +76,26 @@ final class SPLDataStore: ObservableObject {
 
     var dataFolderURL: URL { rootFolder }
 
+    /// Receives a decoded physical-meter sample. Live values update the menu
+    /// even while idle; they are persisted only during an active non-demo session.
+    func receiveMeterReading(_ decibels: Double, weighting: String, response: String, source: String) {
+        guard decibels.isFinite, (0...200).contains(decibels), !demoMode else { return }
+        let reading = SPLReading(
+            decibels: decibels,
+            weighting: weighting,
+            response: response,
+            source: source,
+            operatorName: activeOperatorName
+        )
+        latestReading = reading
+        if isRecording {
+            append(reading)
+            status = "Recording live CM-170 readings"
+        } else {
+            status = "Live CM-170 reading · not recording"
+        }
+    }
+
     func startRecording(isScheduled: Bool = false) {
         guard !isRecording else { return }
         isRecording = true
