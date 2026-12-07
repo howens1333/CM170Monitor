@@ -265,7 +265,7 @@ final class CM170HIDMonitor: ObservableObject {
         transactionTimeout = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.transactionGeneration == generation else { return }
-                self.failTransaction("Timed out waiting for a complete 32-byte meter response. \\(self.inputCallbackCount) HID input callback(s); \\(self.hidDiagnostics).")
+                self.failTransaction("Timed out waiting for a complete 32-byte meter response. \(self.inputCallbackCount) HID input callback(s); \(self.hidDiagnostics).")
             }
         }
     }
@@ -273,9 +273,9 @@ final class CM170HIDMonitor: ObservableObject {
     private func handleInputReport(_ bytes: [UInt8], result: IOReturn) {
         inputCallbackCount += 1
         let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
-        hidDiagnostics = "Input #\\(inputCallbackCount) · IOKit \\(result) · \\(bytes.count) bytes · \\(hex.isEmpty ? "no payload" : hex)"
+        hidDiagnostics = "Input #\(inputCallbackCount) · IOKit \(result) · \(bytes.count) bytes · \(hex.isEmpty ? "no payload" : hex)"
         guard result == kIOReturnSuccess else {
-            lastTransportError = "HID input callback failed (IOKit error \\(result))."
+            lastTransportError = "HID input callback failed (IOKit error \(result))."
             return
         }
         guard transactionKind != nil else {
