@@ -22,7 +22,7 @@ enum CM170HIDFraming {
 
     /// Feature-report payload used by HTUSB_WriteCmd.
     static func writeCommandFeaturePayload(commandLength: Int) throws -> [UInt8] {
-        guard (0...UInt16.max).contains(commandLength) else {
+        guard (0...Int(UInt16.max)).contains(commandLength) else {
             throw CM170HIDFramingError.invalidCommandLength(commandLength)
         }
         return [
@@ -34,7 +34,7 @@ enum CM170HIDFraming {
 
     /// Feature-report payload used by HTUSB_ReadData for the 32-byte response.
     static func readDataFeaturePayload(responseLength: Int) throws -> [UInt8] {
-        guard (1...UInt16.max).contains(responseLength) else {
+        guard (1...Int(UInt16.max)).contains(responseLength) else {
             throw CM170HIDFramingError.invalidResponseLength(responseLength)
         }
         return [
