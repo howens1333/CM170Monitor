@@ -82,11 +82,7 @@ final class CM170HIDMonitor: ObservableObject {
             if activeDevice != nil {
                 stopLiveMonitoring()
                 if let activeDevice {
-                    IOHIDDeviceUnscheduleFromRunLoop(
-                        activeDevice,
-                        CFRunLoopGetMain(),
-                        CFRunLoopMode.defaultMode.rawValue
-                    )
+                    endInputMonitoring(with: activeDevice)
                 }
                 activeDevice = nil
                 session.deviceDisconnected()
@@ -110,6 +106,7 @@ final class CM170HIDMonitor: ObservableObject {
         if activeDevice == nil {
             activeDevice = device
             session.deviceConnected()
+            lastTransportError = nil
             beginInputMonitoring(with: device)
             status = "USB connected · ready to identify"
         }
@@ -149,6 +146,21 @@ final class CM170HIDMonitor: ObservableObject {
             CFRunLoopMode.defaultMode.rawValue
         )
 
+    }
+
+    /// Stop callbacks before releasing the memory registered with IOKit.
+    /// The buffer must be recreated if the meter is unplugged and reconnected.
+    private func endInputMonitoring(with device: IOHIDDevice) {
+        IOHIDDeviceUnscheduleFromRunLoop(
+            device,
+            CFRunLoopGetMain(),
+            CFRunLoopMode.defaultMode.rawValue
+        )
+        if let buffer = inputReportBuffer {
+            buffer.deinitialize(count: 32)
+            buffer.deallocate()
+            inputReportBuffer = nil
+        }
     }
 
     /// Sends the known SE323 K identification request. This is deliberately
@@ -372,7 +384,9 @@ final class CM170HIDMonitor: ObservableObject {
                 isMonitoring = true
                 status = "CM-170 protocol handshake accepted · live monitoring"
                 pollTimer?.invalidate()
-                pollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                // Keep USB traffic conservative while the device protocol is still
+                // being characterized. A live poll sends three HID reports.
+                pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
                     Task { @MainActor in self?.beginLivePoll() }
                 }
                 beginLivePoll()
@@ -427,7 +441,10 @@ final class CM170HIDMonitor: ObservableObject {
             )
             IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
         }
-        inputReportBuffer?.deallocate()
+        if let inputReportBuffer {
+            inputReportBuffer.deinitialize(count: 32)
+            inputReportBuffer.deallocate()
+        }
     }
 }
 
