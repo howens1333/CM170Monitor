@@ -208,7 +208,7 @@ final class CM170HIDMonitor: ObservableObject {
             "",
             "Recent HID reports:",
             hidDiagnostics
-        ].joined(separator: "\\n")
+        ].joined(separator: "\n")
     }
 
     private var isTransactionIdle: Bool {
