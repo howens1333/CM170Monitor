@@ -13,7 +13,7 @@ final class CM170ProtocolTests: XCTestCase {
     func testIdentificationSignature() throws {
         var response = [UInt8](repeating: 0, count: 32)
         response[0] = 0x04
-        response[23...25] = Array("323".utf8)
+        response[23...25] = ArraySlice("323".utf8)
         response[31] = 0x05
         XCTAssertNoThrow(try CM170Protocol.validateIdentificationResponse(response))
     }
