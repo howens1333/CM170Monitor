@@ -6,6 +6,7 @@ import Foundation
 /// buffers. IOKit report-ID and physical packet framing belong in the transport
 /// layer and must not be inferred from these byte arrays.
 enum CM170Protocol {
+    static let identificationResponseLength = 31
     static let logicalResponseLength = 32
 
     static let identificationCommand: [UInt8] = [
@@ -17,10 +18,14 @@ enum CM170Protocol {
     }
 
     static func validateIdentificationResponse(_ bytes: [UInt8]) throws {
-        guard bytes.count == logicalResponseLength else {
-            throw CM170ProtocolError.invalidLength(expected: logicalResponseLength, actual: bytes.count)
+        guard bytes.count == identificationResponseLength else {
+            throw CM170ProtocolError.invalidLength(expected: identificationResponseLength, actual: bytes.count)
         }
-        guard bytes[0] == 0x04, bytes[31] == 0x05 else {
+        // The physical meter's first observed identification packet uses a
+        // 31-byte HTUSB payload, starts with 0x02, and carries the documented
+        // "323" model signature at offsets 23...25. The previously assumed
+        // 0x04/0x05 markers do not appear in the actual device response.
+        guard bytes[0] == 0x02 else {
             throw CM170ProtocolError.invalidIdentificationMarkers
         }
         guard Array(bytes[23...25]) == Array("323".utf8) else {
