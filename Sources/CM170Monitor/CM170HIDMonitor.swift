@@ -29,7 +29,7 @@ final class CM170HIDMonitor: ObservableObject {
         IOHIDManagerScheduleWithRunLoop(
             newManager,
             CFRunLoopGetMain(),
-            kCFRunLoopDefaultMode!
+            ("kCFRunLoopDefaultMode" as CFString)
         )
 
         let result = IOHIDManagerOpen(
@@ -76,7 +76,7 @@ final class CM170HIDMonitor: ObservableObject {
             IOHIDManagerUnscheduleFromRunLoop(
                 manager,
                 CFRunLoopGetMain(),
-                kCFRunLoopDefaultMode!
+                ("kCFRunLoopDefaultMode" as CFString)
             )
             IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
         }
