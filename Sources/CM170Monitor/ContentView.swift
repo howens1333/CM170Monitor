@@ -23,7 +23,7 @@ struct MenuContentView: View {
             Image(systemName: hardware.isConnected ? "cable.connector" : "cable.connector.slash")
                 .foregroundStyle(hardware.isConnected ? .green : .secondary)
         }
-        .help("USB HID connection and identification handshake status.")
+        .help("USB HID connection and SE323 protocol handshake status.")
 
         Text(hardware.lastResponse)
             .font(.system(.caption2, design: .monospaced))
@@ -35,7 +35,7 @@ struct MenuContentView: View {
             .font(.system(.caption2, design: .monospaced))
             .foregroundStyle(.secondary)
             .textSelection(.enabled)
-            .lineLimit(3)
+            .lineLimit(6)
 
         if hardware.isConnected {
             if hardware.isMonitoring {
