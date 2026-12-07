@@ -29,6 +29,23 @@ struct MenuContentView: View {
             .textSelection(.enabled)
             .lineLimit(2)
 
+        if hardware.isConnected {
+            if hardware.isMonitoring {
+                Button {
+                    hardware.stopLiveMonitoring()
+                } label: {
+                    Label("Stop Live Monitoring", systemImage: "pause.circle")
+                }
+            } else {
+                Button {
+                    hardware.identifyAndStartMonitoring()
+                } label: {
+                    Label("Identify & Start Live Monitoring", systemImage: "waveform.path")
+                }
+                .disabled(hardware.isIdentified)
+            }
+        }
+
         Text(store.status)
             .disabled(true)
 
