@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MenuContentView: View {
     @EnvironmentObject private var store: SPLDataStore
+    @EnvironmentObject private var hardware: CM170HIDMonitor
 
     var body: some View {
         Text("CM170 Monitor")
@@ -13,6 +14,14 @@ struct MenuContentView: View {
             .disabled(true)
 
         Divider()
+
+        Label {
+            Text(hardware.status)
+        } icon: {
+            Image(systemName: hardware.isConnected ? "cable.connector" : "cable.connector.slash")
+                .foregroundStyle(hardware.isConnected ? .green : .secondary)
+        }
+        .help("USB HID connection status. Live SPL decoding is not implemented yet.")
 
         Text(store.status)
             .disabled(true)
