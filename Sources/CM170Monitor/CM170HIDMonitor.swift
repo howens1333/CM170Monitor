@@ -13,7 +13,6 @@ final class CM170HIDMonitor: ObservableObject {
     private var pollTimer: Timer?
     private var activeDevice: IOHIDDevice?
     private var inputReportBuffer: UnsafeMutablePointer<UInt8>?
-    private var identificationRequested = false
 
     init() {
         startMonitoring()
@@ -60,9 +59,6 @@ final class CM170HIDMonitor: ObservableObject {
         guard let device = devices.first else {
             if activeDevice != nil {
                 activeDevice = nil
-                identificationRequested = false
-                inputReportBuffer?.deallocate()
-                inputReportBuffer = nil
                 lastResponse = "No protocol response yet"
             }
             isConnected = false
@@ -91,9 +87,12 @@ final class CM170HIDMonitor: ObservableObject {
         // eight-byte feature reports, so the final byte is zero padding.
         let request: [UInt8] = [0x02, 0x50, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00]
 
-        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 32)
-        buffer.initialize(repeating: 0, count: 32)
-        inputReportBuffer = buffer
+        if inputReportBuffer == nil {
+            let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 32)
+            buffer.initialize(repeating: 0, count: 32)
+            inputReportBuffer = buffer
+        }
+        guard let buffer = inputReportBuffer else { return }
 
         IOHIDDeviceRegisterInputReportCallback(
             device,
@@ -115,7 +114,6 @@ final class CM170HIDMonitor: ObservableObject {
             Unmanaged.passUnretained(self).toOpaque()
         )
 
-        identificationRequested = true
         let result = request.withUnsafeBufferPointer { bytes in
             IOHIDDeviceSetReport(
                 device,
@@ -151,7 +149,6 @@ final class CM170HIDMonitor: ObservableObject {
 
     deinit {
         pollTimer?.invalidate()
-        inputReportBuffer?.deallocate()
         if let manager {
             IOHIDManagerUnscheduleFromRunLoop(
                 manager,
@@ -160,5 +157,6 @@ final class CM170HIDMonitor: ObservableObject {
             )
             IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
         }
+        inputReportBuffer?.deallocate()
     }
 }
