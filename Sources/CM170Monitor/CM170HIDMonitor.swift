@@ -15,6 +15,7 @@ final class CM170HIDMonitor: ObservableObject {
     @Published private(set) var hidDiagnostics = "No HID input callbacks observed"
     @Published private(set) var inputMonitoringPermission = "Unknown"
     @Published private(set) var deviceAccessRequirement = "Not determined"
+    @Published private(set) var deviceOpenStatus = "Not yet matched"
     @Published private(set) var deviceDescriptorSummary = "Not detected"
     @Published private(set) var lastTransportStage = "No HID transaction sent"
     private var inputCallbackCount = 0
@@ -85,6 +86,35 @@ final class CM170HIDMonitor: ObservableObject {
             Unmanaged.passUnretained(self).toOpaque()
         )
 
+        // These callbacks report the actual per-device open result and hot-plug
+        // lifecycle. A nonempty device set alone does not prove IOHIDDeviceOpen succeeded.
+        IOHIDManagerRegisterDeviceMatchingCallback(
+            newManager,
+            { context, result, _, device in
+                guard let context else { return }
+                let monitor = Unmanaged<CM170HIDMonitor>
+                    .fromOpaque(context)
+                    .takeUnretainedValue()
+                Task { @MainActor in
+                    monitor.deviceWasMatched(device, result: result)
+                }
+            },
+            Unmanaged.passUnretained(self).toOpaque()
+        )
+        IOHIDManagerRegisterDeviceRemovalCallback(
+            newManager,
+            { context, result, _, device in
+                guard let context else { return }
+                let monitor = Unmanaged<CM170HIDMonitor>
+                    .fromOpaque(context)
+                    .takeUnretainedValue()
+                Task { @MainActor in
+                    monitor.deviceWasRemoved(device, result: result)
+                }
+            },
+            Unmanaged.passUnretained(self).toOpaque()
+        )
+
         // Menus and popovers run the main loop in tracking modes as well as
         // default mode. Common modes keep HID input flowing while the menu is open.
         IOHIDManagerScheduleWithRunLoop(
@@ -125,6 +155,7 @@ final class CM170HIDMonitor: ObservableObject {
             isIdentified = false
             productName = "CM-170"
             deviceAccessRequirement = "Not detected"
+            deviceOpenStatus = "Not present"
             deviceDescriptorSummary = "Not detected"
             status = "CM-170 not detected"
             return
@@ -138,6 +169,30 @@ final class CM170HIDMonitor: ObservableObject {
         productName = name.flatMap { $0.isEmpty ? nil : $0 } ?? "CM-170"
         isConnected = true
         deviceDescriptorSummary = describeDevice(device)
+        if activeDevice == nil {
+            status = "USB device enumerated · waiting for IOKit open result"
+        }
+    }
+
+    private func deviceWasMatched(_ device: IOHIDDevice, result: IOReturn) {
+        let name = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String
+        productName = name.flatMap { $0.isEmpty ? nil : $0 } ?? "CM-170"
+        isConnected = true
+        deviceDescriptorSummary = describeDevice(device)
+        deviceOpenStatus = result == kIOReturnSuccess
+            ? "Opened successfully (IOKit 0)"
+            : "Open failed (IOKit \(result))"
+
+        guard result == kIOReturnSuccess else {
+            if let activeDevice, CFEqual(activeDevice as CFTypeRef, device as CFTypeRef) {
+                activeDevice = nil
+            }
+            isIdentified = false
+            isMonitoring = false
+            lastTransportError = "IOHIDDeviceOpen failed (IOKit error \(result))."
+            status = "CM-170 enumerated but could not be opened"
+            return
+        }
 
         let isDifferentDevice: Bool
         if let activeDevice {
@@ -145,9 +200,6 @@ final class CM170HIDMonitor: ObservableObject {
         } else {
             isDifferentDevice = true
         }
-
-        // A quick unplug/replug can occur between two discovery timer ticks.
-        // Compare device identity, not just whether the device set is nonempty.
         if isDifferentDevice {
             if activeDevice != nil {
                 stopLiveMonitoring()
@@ -158,6 +210,21 @@ final class CM170HIDMonitor: ObservableObject {
             lastTransportError = nil
             status = "USB connected · ready to identify"
         }
+    }
+
+    private func deviceWasRemoved(_ device: IOHIDDevice, result: IOReturn) {
+        guard let activeDevice,
+              CFEqual(activeDevice as CFTypeRef, device as CFTypeRef) else { return }
+        stopLiveMonitoring()
+        self.activeDevice = nil
+        session.deviceDisconnected()
+        isConnected = false
+        isIdentified = false
+        deviceOpenStatus = "Removed (IOKit \(result))"
+        deviceAccessRequirement = "Not detected"
+        deviceDescriptorSummary = "Not detected"
+        lastResponse = "No protocol response yet"
+        status = "CM-170 not detected"
     }
 
     private func updateInputMonitoringPermission() {
@@ -255,6 +322,7 @@ final class CM170HIDMonitor: ObservableObject {
             "Last transport stage: \(lastTransportStage)",
             "Input Monitoring permission: \(inputMonitoringPermission)",
             "Device requires Input Monitoring: \(deviceAccessRequirement)",
+            "IOHIDDeviceOpen result: \(deviceOpenStatus)",
             "HID descriptor: \(deviceDescriptorSummary)",
             "",
             "Recent HID reports:",
