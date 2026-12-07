@@ -18,7 +18,7 @@ A lightweight macOS menu bar utility for collecting Galaxy Audio CM170 sound-lev
 
 The app now uses Apple's native IOKit HID APIs to monitor the CM-170's USB HID identity (VID `0x04D9`, PID `0xE000`). It reports whether the matching device is present and reconnects automatically when it appears or disappears.
 
-The HID report descriptor has been inspected: 32-byte input reports and 8-byte output/feature reports. The app does **not** yet send device commands or decode live SPL readings. A separate protocol layer now defines the statically reconstructed K/A logical commands, validates 32-byte responses, decodes candidate SPL values, and builds HTUSB feature/output packet payloads. Input packet reassembly is also implemented as pure Swift logic with unit tests. These helpers are not yet connected to IOKit and have not been exercised against the physical meter. The report-ID and buffer-length translation still requires macOS runtime verification before any command is sent. A USB-connected status is not evidence that a sound-level reading has been received. Do not treat demo readings as measurements.
+The HID report descriptor has been inspected: 32-byte input reports and 8-byte output/feature reports. The app does **not** yet send device commands or decode live SPL readings. A separate protocol layer now defines the statically reconstructed K/A logical commands, validates 32-byte responses, decodes candidate SPL values, and builds HTUSB feature/output packet payloads. Input packet reassembly is also implemented as pure Swift logic with unit tests. A transport-independent session state machine now enforces identification before live polling and rejects responses that arrive in the wrong state or with the wrong sequence. Transaction construction remains separate from transmission: none of these helpers are connected to IOKit and they have not been exercised against the physical meter. The report-ID and buffer-length translation still requires macOS runtime verification before any command is sent. A USB-connected status is not evidence that a sound-level reading has been received. Do not treat demo readings as measurements.
 
 ## Scheduling and installation
 
@@ -38,4 +38,4 @@ Requires macOS and Xcode Command Line Tools:
 swift build -c release
 ```
 
-GitHub Actions builds and packages the menu bar app on pushes to `main`.
+GitHub Actions is configured to run the Swift test suite and package the menu bar app on pushes to `main` and the live-HID development branch, and on pull requests targeting `main`.
