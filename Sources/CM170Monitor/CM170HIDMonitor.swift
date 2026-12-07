@@ -13,6 +13,7 @@ final class CM170HIDMonitor: ObservableObject {
     @Published private(set) var lastTransportError: String?
     @Published private(set) var hidDiagnostics = "No HID input callbacks observed"
     private var inputCallbackCount = 0
+    private var recentHIDReports: [String] = []
 
     private weak var store: SPLDataStore?
     private var manager: IOHIDManager?
@@ -265,7 +266,20 @@ final class CM170HIDMonitor: ObservableObject {
         transactionTimeout = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.transactionGeneration == generation else { return }
-                self.failTransaction("Timed out waiting for a complete 32-byte meter response. \(self.inputCallbackCount) HID input callback(s); \(self.hidDiagnostics).")
+                let expectedLength: Int
+                let phase: String
+                switch self.transactionKind {
+                case .identification:
+                    expectedLength = CM170Protocol.identificationResponseLength
+                    phase = "identification"
+                case .live(let sequence):
+                    expectedLength = CM170Protocol.logicalResponseLength
+                    phase = String(format: "live poll sequence 0x%02X", sequence)
+                case nil:
+                    expectedLength = 0
+                    phase = "unknown transaction"
+                }
+                self.failTransaction("Timed out waiting for a complete \\(expectedLength)-byte response during \\(phase). \\(self.inputCallbackCount) HID input callback(s). Recent reports: \\(self.hidDiagnostics)")
             }
         }
     }
@@ -273,7 +287,21 @@ final class CM170HIDMonitor: ObservableObject {
     private func handleInputReport(_ bytes: [UInt8], result: IOReturn) {
         inputCallbackCount += 1
         let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
-        hidDiagnostics = "Input #\(inputCallbackCount) · IOKit \(result) · \(bytes.count) bytes · \(hex.isEmpty ? "no payload" : hex)"
+        let phase: String
+        switch transactionKind {
+        case .identification:
+            phase = "IDENTIFY"
+        case .live(let sequence):
+            phase = String(format: "LIVE 0x%02X", sequence)
+        case nil:
+            phase = "IDLE"
+        }
+        let reportLine = "Input #\(inputCallbackCount) [\(phase)] · IOKit \(result) · \(bytes.count) bytes · \(hex.isEmpty ? "no payload" : hex)"
+        recentHIDReports.append(reportLine)
+        if recentHIDReports.count > 6 {
+            recentHIDReports.removeFirst(recentHIDReports.count - 6)
+        }
+        hidDiagnostics = recentHIDReports.joined(separator: "\n")
         guard result == kIOReturnSuccess else {
             lastTransportError = "HID input callback failed (IOKit error \(result))."
             return
