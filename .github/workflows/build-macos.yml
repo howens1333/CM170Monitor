@@ -22,6 +22,7 @@ jobs:
         run: |
           xcodebuild -version
           swift --version
+          uname -m
 
       - name: Run protocol tests
         run: swift test
@@ -53,8 +54,13 @@ jobs:
           </dict>
           </plist>
           PLIST
+          printf 'APPL????' > "$APP/Contents/PkgInfo"
+          plutil -lint "$APP/Contents/Info.plist"
+          test -x "$APP/Contents/MacOS/CM170Monitor"
           codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
           ditto -c -k --sequesterRsrc --keepParent "$APP" dist/CM170Monitor-macOS.zip
+          unzip -l dist/CM170Monitor-macOS.zip
 
       - name: Upload app
         uses: actions/upload-artifact@v4
@@ -62,4 +68,4 @@ jobs:
           name: CM170Monitor-macOS
           path: dist/CM170Monitor-macOS.zip
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
