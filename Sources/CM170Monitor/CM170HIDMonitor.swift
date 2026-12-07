@@ -197,14 +197,14 @@ final class CM170HIDMonitor: ObservableObject {
         let timestamp = ISO8601DateFormatter().string(from: Date())
         return [
             "CM170 Monitor Diagnostics",
-            "Captured: \\(timestamp)",
-            "Device: \\(productName)",
-            "Connected: \\(isConnected ? "Yes" : "No")",
-            "Identified: \\(isIdentified ? "Yes" : "No")",
-            "Monitoring: \\(isMonitoring ? "Yes" : "No")",
-            "Status: \\(status)",
-            "Last response: \\(lastResponse)",
-            "USB error: \\(lastTransportError ?? "None")",
+            "Captured: \(timestamp)",
+            "Device: \(productName)",
+            "Connected: \(isConnected ? "Yes" : "No")",
+            "Identified: \(isIdentified ? "Yes" : "No")",
+            "Monitoring: \(isMonitoring ? "Yes" : "No")",
+            "Status: \(status)",
+            "Last response: \(lastResponse)",
+            "USB error: \(lastTransportError ?? "None")",
             "",
             "Recent HID reports:",
             hidDiagnostics
@@ -298,7 +298,7 @@ final class CM170HIDMonitor: ObservableObject {
                     expectedLength = 0
                     phase = "unknown transaction"
                 }
-                self.failTransaction("Timed out waiting for a complete \\(expectedLength)-byte response during \\(phase). \\(self.inputCallbackCount) HID input callback(s). Recent reports: \\(self.hidDiagnostics)")
+                self.failTransaction("Timed out waiting for a complete \(expectedLength)-byte response during \(phase). \(self.inputCallbackCount) HID input callback(s). Recent reports: \(self.hidDiagnostics)")
             }
         }
     }
