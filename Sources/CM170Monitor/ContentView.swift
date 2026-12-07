@@ -49,6 +49,13 @@ struct MenuContentView: View {
         Text(store.status)
             .disabled(true)
 
+        if let transportError = hardware.lastTransportError {
+            Text("USB: \(transportError)")
+                .font(.caption2)
+                .foregroundStyle(.red)
+                .textSelection(.enabled)
+        }
+
         if let reading = store.latestReading {
             Text("\(String(format: "%.1f", reading.decibels)) dB\(reading.weighting) · \(reading.date.formatted(date: .omitted, time: .shortened))")
                 .disabled(true)
