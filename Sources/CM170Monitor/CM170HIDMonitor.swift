@@ -11,6 +11,8 @@ final class CM170HIDMonitor: ObservableObject {
     @Published private(set) var productName = "CM-170"
     @Published private(set) var lastResponse = "No protocol response yet"
     @Published private(set) var lastTransportError: String?
+    @Published private(set) var hidDiagnostics = "No HID input callbacks observed"
+    private var inputCallbackCount = 0
 
     private weak var store: SPLDataStore?
     private var manager: IOHIDManager?
@@ -123,16 +125,18 @@ final class CM170HIDMonitor: ObservableObject {
             buffer,
             32,
             { context, result, _, _, _, report, reportLength in
-                guard let context, result == kIOReturnSuccess, reportLength > 0 else { return }
+                guard let context else { return }
                 let monitor = Unmanaged<CM170HIDMonitor>
                     .fromOpaque(context)
                     .takeUnretainedValue()
-                let bytes = Array(UnsafeBufferPointer(
-                    start: report,
-                    count: Int(reportLength)
-                ))
+                let bytes: [UInt8]
+                if reportLength > 0 {
+                    bytes = Array(UnsafeBufferPointer(start: report, count: Int(reportLength)))
+                } else {
+                    bytes = []
+                }
                 Task { @MainActor in
-                    monitor.handleInputReport(bytes)
+                    monitor.handleInputReport(bytes, result: result)
                 }
             },
             Unmanaged.passUnretained(self).toOpaque()
@@ -261,12 +265,19 @@ final class CM170HIDMonitor: ObservableObject {
         transactionTimeout = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.transactionGeneration == generation else { return }
-                self.failTransaction("Timed out waiting for a complete 32-byte meter response.")
+                self.failTransaction("Timed out waiting for a complete 32-byte meter response. \\(self.inputCallbackCount) HID input callback(s); \\(self.hidDiagnostics).")
             }
         }
     }
 
-    private func handleInputReport(_ bytes: [UInt8]) {
+    private func handleInputReport(_ bytes: [UInt8], result: IOReturn) {
+        inputCallbackCount += 1
+        let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+        hidDiagnostics = "Input #\\(inputCallbackCount) · IOKit \\(result) · \\(bytes.count) bytes · \\(hex.isEmpty ? "no payload" : hex)"
+        guard result == kIOReturnSuccess else {
+            lastTransportError = "HID input callback failed (IOKit error \\(result))."
+            return
+        }
         guard transactionKind != nil else {
             let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
             lastResponse = "Unsolicited HID report: \(hex)"
