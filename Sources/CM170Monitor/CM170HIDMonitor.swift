@@ -87,11 +87,9 @@ final class CM170HIDMonitor: ObservableObject {
     }
 
     private func beginIdentificationHandshake(with device: IOHIDDevice) {
-        // The official SE323 software uses this seven-byte 'P' request
-        // during connection setup. The CM-170 exposes an eight-byte
-        // feature report; send the command through that report channel.
-        let request: [UInt8] = [0x02, 0x50, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00]
-
+        // Listen for reports without sending commands. The previous output-report
+        // experiment destabilized the host USB connection, so keep this passive
+        // until the device's command framing is verified.
         if inputReportBuffer == nil {
             let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 32)
             buffer.initialize(repeating: 0, count: 32)
@@ -119,29 +117,13 @@ final class CM170HIDMonitor: ObservableObject {
             Unmanaged.passUnretained(self).toOpaque()
         )
 
-        // Register first, then schedule the device so IOKit can deliver
-        // asynchronous input reports on the app's main run loop.
         IOHIDDeviceScheduleWithRunLoop(
             device,
             CFRunLoopGetMain(),
             CFRunLoopMode.defaultMode.rawValue
         )
+        status = "USB connected · listening for reports (passive)"
 
-        let result = request.withUnsafeBufferPointer { bytes in
-            IOHIDDeviceSetReport(
-                device,
-                kIOHIDReportTypeOutput,
-                0,
-                bytes.baseAddress!,
-                CFIndex(bytes.count)
-            )
-        }
-
-        if result == kIOReturnSuccess {
-            status = "USB connected · identification requested"
-        } else {
-            status = "USB connected · request failed (\(result))"
-        }
     }
 
     private func handleInputReport(_ bytes: [UInt8]) {
