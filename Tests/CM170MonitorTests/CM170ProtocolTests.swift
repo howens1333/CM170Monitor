@@ -95,8 +95,8 @@ final class CM170ProtocolTests: XCTestCase {
 
     func testInputReportsReassembleLogicalResponse() throws {
         var assembled: [UInt8] = []
-        let first = [0x03, 0x10, 0x11, 0x12, 0x00, 0x00, 0x00, 0x00]
-        let second = [0x02, 0x13, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00]
+        let first: [UInt8] = [0x03, 0x10, 0x11, 0x12, 0x00, 0x00, 0x00, 0x00]
+        let second: [UInt8] = [0x02, 0x13, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00]
 
         XCTAssertFalse(try CM170HIDFraming.appendInputReport(first, to: &assembled, expectedLength: 5))
         XCTAssertTrue(try CM170HIDFraming.appendInputReport(second, to: &assembled, expectedLength: 5))
