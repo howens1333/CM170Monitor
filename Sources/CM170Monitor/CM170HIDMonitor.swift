@@ -341,11 +341,20 @@ final class CM170HIDMonitor: ObservableObject {
             case nil:
                 return
             }
-            let complete = try CM170HIDFraming.appendInputReport(
-                bytes,
-                to: &responseBuffer,
-                expectedLength: expectedLength
-            )
+            let complete: Bool
+            if case .live = transactionKind {
+                complete = try CM170HIDFraming.appendLiveInputReport(
+                    bytes,
+                    to: &responseBuffer,
+                    expectedLength: expectedLength
+                )
+            } else {
+                complete = try CM170HIDFraming.appendInputReport(
+                    bytes,
+                    to: &responseBuffer,
+                    expectedLength: expectedLength
+                )
+            }
             guard complete else { return }
 
             transactionTimeout?.invalidate()
@@ -368,16 +377,10 @@ final class CM170HIDMonitor: ObservableObject {
                 }
                 beginLivePoll()
             case .live(let sequence):
-                let reading = try session.acceptLiveResponse(response)
+                let payload = try session.acceptLivePayload(response)
                 nextSequence = sequence &+ 1
-                store?.receiveMeterReading(
-                    reading.decibels,
-                    weighting: "A",
-                    response: "Slow",
-                    source: "CM170"
-                )
-                lastResponse = String(format: "%.1f dB · raw 0x%04X · range %@", reading.decibels, reading.rawValue, reading.range.displayName)
-                status = "CM-170 live · receiving measurements"
+                lastResponse = "Live payload: " + payload.map { String(format: "%02X", $0) }.joined(separator: " ")
+                status = "CM-170 live data received · SPL decoding pending"
             case nil:
                 break
             }
