@@ -67,7 +67,7 @@ struct CM170ProtocolSession {
         }
         return try Self.makeTransaction(
             command: CM170Protocol.livePollCommand(sequence: sequence),
-            responseLength: responseLength
+            responseLength: CM170Protocol.logicalResponseLength
         )
     }
 
@@ -98,7 +98,7 @@ struct CM170ProtocolSession {
             ),
             outputCommandPayload: try CM170HIDFraming.outputCommandPayload(command),
             readDataFeaturePayload: try CM170HIDFraming.readDataFeaturePayload(
-                responseLength: CM170Protocol.logicalResponseLength
+                responseLength: responseLength
             ),
             expectedResponseLength: responseLength
         )
