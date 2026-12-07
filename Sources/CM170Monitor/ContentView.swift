@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct MenuContentView: View {
@@ -36,6 +37,14 @@ struct MenuContentView: View {
             .foregroundStyle(.secondary)
             .textSelection(.enabled)
             .lineLimit(6)
+
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(hardware.copyableDiagnostics, forType: .string)
+        } label: {
+            Label("Copy Diagnostics", systemImage: "doc.on.doc")
+        }
+        .help("Copy the current status, error, last response, and recent raw USB reports.")
 
         if hardware.isConnected {
             if hardware.isMonitoring {
