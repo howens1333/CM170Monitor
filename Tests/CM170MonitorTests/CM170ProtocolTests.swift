@@ -75,14 +75,14 @@ final class CM170ProtocolTests: XCTestCase {
     func testWriteCommandFeaturePayloadMatchesHTUSBHeader() throws {
         XCTAssertEqual(
             try CM170HIDFraming.writeCommandFeaturePayload(commandLength: 7),
-            [0x43, 0x01, 0x00, 0x00, 0x00, 0x00, 0x07]
+            [0x43, 0x01, 0x00, 0x00, 0x00, 0x00, 0x07, 0x00]
         )
     }
 
     func testReadDataFeaturePayloadMatchesHTUSBHeader() throws {
         XCTAssertEqual(
             try CM170HIDFraming.readDataFeaturePayload(responseLength: 32),
-            [0x43, 0x04, 0x20, 0x00, 0x00, 0x00, 0x00]
+            [0x43, 0x04, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00]
         )
     }
 
