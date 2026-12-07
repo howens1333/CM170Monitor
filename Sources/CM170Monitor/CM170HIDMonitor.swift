@@ -82,11 +82,11 @@ final class CM170HIDMonitor: ObservableObject {
 
         if activeDevice == nil {
             activeDevice = device
-            beginIdentificationHandshake(with: device)
+            beginPassiveMonitoring(with: device)
         }
     }
 
-    private func beginIdentificationHandshake(with device: IOHIDDevice) {
+    private func beginPassiveMonitoring(with device: IOHIDDevice) {
         // Listen for reports without sending commands. The previous output-report
         // experiment destabilized the host USB connection, so keep this passive
         // until the device's command framing is verified.
@@ -122,7 +122,7 @@ final class CM170HIDMonitor: ObservableObject {
             CFRunLoopGetMain(),
             CFRunLoopMode.defaultMode.rawValue
         )
-        status = "USB connected · listening for reports (passive)"
+        status = "USB connected · protocol handshake not yet run"
 
     }
 
@@ -135,11 +135,10 @@ final class CM170HIDMonitor: ObservableObject {
         let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
         lastResponse = hex
 
-        if bytes.first == 0x04 && bytes.last == 0x05 {
-            status = "USB connected · meter responded"
-        } else {
-            status = "USB connected · received unrecognized response"
-        }
+        // A passive report is not proof of a successful K identification
+        // handshake. Keep physical USB presence separate from protocol
+        // identification until an explicit request/response succeeds.
+        status = "USB connected · passive report received (unidentified)"
     }
 
     deinit {
