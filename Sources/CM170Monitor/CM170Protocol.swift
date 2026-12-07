@@ -7,7 +7,10 @@ import Foundation
 /// layer and must not be inferred from these byte arrays.
 enum CM170Protocol {
     static let identificationResponseLength = 31
-    static let logicalResponseLength = 32
+    // The live capture shows a separate one-byte 0x03 acknowledgement and
+    // then a 31-byte data payload beginning with 0x02.
+    static let logicalResponseLength = 31
+    private static let experimentalDecodedResponseLength = 32
 
     static let identificationCommand: [UInt8] = [
         0x02, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x03
@@ -30,13 +33,26 @@ enum CM170Protocol {
         }
     }
 
+    /// Validate only the live packet structure established by the hardware
+    /// capture. SPL field offsets and scaling are intentionally not inferred.
+    static func validateLivePayload(_ bytes: [UInt8]) throws {
+        guard bytes.count == logicalResponseLength else {
+            throw CM170ProtocolError.invalidLength(expected: logicalResponseLength, actual: bytes.count)
+        }
+        guard bytes.first == 0x02 else {
+            throw CM170ProtocolError.invalidLiveMarkers
+        }
+    }
+
+    /// Experimental decoder retained for protocol research only. It is not
+    /// used by the live monitor until its offsets are verified against the LCD.
     static func decodeLiveResponse(
         _ bytes: [UInt8],
         expectedSequence: UInt8,
         timestamp: Date = Date()
     ) throws -> CM170LiveReading {
-        guard bytes.count == logicalResponseLength else {
-            throw CM170ProtocolError.invalidLength(expected: logicalResponseLength, actual: bytes.count)
+        guard bytes.count == experimentalDecodedResponseLength else {
+            throw CM170ProtocolError.invalidLength(expected: experimentalDecodedResponseLength, actual: bytes.count)
         }
         guard bytes[0] == 0x02, bytes[31] == 0x03 else {
             throw CM170ProtocolError.invalidLiveMarkers
