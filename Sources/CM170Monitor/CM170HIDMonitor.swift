@@ -342,7 +342,7 @@ final class CM170HIDMonitor: ObservableObject {
                 try session.acceptIdentificationResponse(response)
                 isIdentified = true
                 isMonitoring = true
-                status = "CM-170 identified · live monitoring"
+                status = "CM-170 protocol handshake accepted · live monitoring"
                 pollTimer?.invalidate()
                 pollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
                     Task { @MainActor in self?.beginLivePoll() }
