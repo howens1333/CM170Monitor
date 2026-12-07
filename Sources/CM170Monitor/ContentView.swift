@@ -53,6 +53,10 @@ struct MenuContentView: View {
                 } label: {
                     Label("Stop Live Monitoring", systemImage: "pause.circle")
                 }
+            } else if hardware.communicationPaused {
+                Label("USB communication paused", systemImage: "pause.circle")
+                    .foregroundStyle(.secondary)
+                    .help(hardware.communicationPauseReason)
             } else {
                 Button {
                     hardware.identifyAndStartMonitoring()
