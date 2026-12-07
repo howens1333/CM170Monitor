@@ -40,7 +40,10 @@ struct CM170ProtocolSession {
         guard state == .readyForIdentification else {
             throw CM170SessionError.invalidState(expected: "ready for identification", actual: state)
         }
-        return try Self.makeTransaction(command: CM170Protocol.identificationCommand)
+        return try Self.makeTransaction(
+            command: CM170Protocol.identificationCommand,
+            responseLength: CM170Protocol.identificationResponseLength
+        )
     }
 
     mutating func identificationRequestWasSent() throws {
@@ -62,7 +65,10 @@ struct CM170ProtocolSession {
         guard state == .identified else {
             throw CM170SessionError.invalidState(expected: "identified device", actual: state)
         }
-        return try Self.makeTransaction(command: CM170Protocol.livePollCommand(sequence: sequence))
+        return try Self.makeTransaction(
+            command: CM170Protocol.livePollCommand(sequence: sequence),
+            responseLength: responseLength
+        )
     }
 
     mutating func livePollRequestWasSent(sequence: UInt8) throws {
@@ -85,7 +91,7 @@ struct CM170ProtocolSession {
         return reading
     }
 
-    private static func makeTransaction(command: [UInt8]) throws -> CM170HIDTransaction {
+    private static func makeTransaction(command: [UInt8], responseLength: Int) throws -> CM170HIDTransaction {
         CM170HIDTransaction(
             writeCommandFeaturePayload: try CM170HIDFraming.writeCommandFeaturePayload(
                 commandLength: command.count
@@ -94,7 +100,7 @@ struct CM170ProtocolSession {
             readDataFeaturePayload: try CM170HIDFraming.readDataFeaturePayload(
                 responseLength: CM170Protocol.logicalResponseLength
             ),
-            expectedResponseLength: CM170Protocol.logicalResponseLength
+            expectedResponseLength: responseLength
         )
     }
 }
