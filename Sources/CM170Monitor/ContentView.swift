@@ -1,0 +1,128 @@
+import SwiftUI
+
+struct MenuContentView: View {
+    @EnvironmentObject private var store: SPLDataStore
+    @EnvironmentObject private var hardware: CM170HIDMonitor
+
+    var body: some View {
+        Text("CM170 Monitor")
+            .font(.headline)
+
+        Text("BOOTH SPL REFERENCE")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .disabled(true)
+
+        Divider()
+
+        Label {
+            Text(hardware.status)
+        } icon: {
+            Image(systemName: hardware.isConnected ? "cable.connector" : "cable.connector.slash")
+                .foregroundStyle(hardware.isConnected ? .green : .secondary)
+        }
+        .help("USB HID connection and identification handshake status.")
+
+        Text(hardware.lastResponse)
+            .font(.system(.caption2, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .lineLimit(2)
+
+        Text(store.status)
+            .disabled(true)
+
+        if let reading = store.latestReading {
+            Text("\(String(format: "%.1f", reading.decibels)) dB\(reading.weighting) · \(reading.date.formatted(date: .omitted, time: .shortened))")
+                .disabled(true)
+        } else {
+            Text("No meter readings received")
+                .foregroundStyle(.secondary)
+                .disabled(true)
+        }
+
+        Text("\(store.todayCount) readings saved today")
+            .foregroundStyle(.secondary)
+            .disabled(true)
+
+        Divider()
+
+        TextField("Operator for this session", text: $store.operatorName)
+            .frame(minWidth: 190)
+
+        Divider()
+
+        if store.isRecording {
+            Button {
+                store.stopRecording()
+            } label: {
+                Label("Stop Recording", systemImage: "stop.fill")
+            }
+        } else {
+            Button {
+                store.startRecording()
+            } label: {
+                Label("Start Recording", systemImage: "record.circle")
+            }
+        }
+
+        Menu("Export") {
+            Button("Today's Excel Report…", systemImage: "tablecells") {
+                store.exportTodayWorkbook()
+            }
+            .disabled(store.todayCount == 0)
+
+            Button("Raw CSV…", systemImage: "doc.text") {
+                store.exportTodayCSV()
+            }
+            .disabled(store.todayCount == 0)
+
+            Divider()
+
+            Button("Combine Selected Days into Annual Report…", systemImage: "calendar") {
+                store.exportCombinedReport()
+            }
+        }
+
+        Button("Open Data Folder", systemImage: "folder") {
+            store.openDataFolder()
+        }
+
+        Button("Generate 2-Hour Sample Data…", systemImage: "chart.xyaxis.line") {
+            store.generateSampleSession()
+        }
+        .disabled(store.isRecording)
+
+        Divider()
+
+        Toggle("Sunday schedule (7:00 AM–12:15 PM)", isOn: $store.scheduleEnabled)
+
+        Toggle("Demo mode (simulated readings)", isOn: Binding(
+            get: { store.demoMode },
+            set: { store.setDemoMode($0) }
+        ))
+
+        Menu("Automatic startup") {
+            Button("Install LaunchAgent at Login…") {
+                store.installLaunchAgent()
+            }
+            Button("Remove LaunchAgent") {
+                store.uninstallLaunchAgent()
+            }
+        }
+
+        if let error = store.lastError {
+            Divider()
+            Text("Error: \(error)")
+                .foregroundStyle(.red)
+                .disabled(true)
+        }
+
+        Divider()
+
+        Button("Quit CM170 Monitor", systemImage: "power") {
+            NSApp.terminate(nil)
+        }
+        .keyboardShortcut("q")
+    }
+}
