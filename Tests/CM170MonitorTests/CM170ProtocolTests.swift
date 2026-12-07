@@ -10,11 +10,20 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertEqual(CM170Protocol.livePollCommand(sequence: 0x7A), [0x02, 0x41, 0x00, 0x00, 0x00, 0x7A, 0x03])
     }
 
-    func testIdentificationSignature() throws {
-        var response = [UInt8](repeating: 0xFF, count: 31)
-        response[0] = 0x02
-        response[23...25] = ArraySlice("323".utf8)
+    func testObservedIdentificationPayloadIsAcceptedAsProtocolHandshake() throws {
+        let response: [UInt8] = [
+            0x02, 0x88, 0x00, 0x88, 0x47, 0x82, 0x87, 0x88,
+            0x86, 0x04, 0x07, 0xA4, 0x38, 0x81, 0xE7, 0x57,
+            0x85, 0x02, 0x26, 0x11, 0x62, 0x17, 0x88, 0x38,
+            0x08, 0x14, 0x28, 0x64, 0x81, 0x15, 0x00
+        ]
         XCTAssertNoThrow(try CM170Protocol.validateIdentificationResponse(response))
+    }
+
+    func testIdentificationRejectsUnexpectedLeadingByte() {
+        var response = [UInt8](repeating: 0x00, count: 31)
+        response[0] = 0x1F
+        XCTAssertThrowsError(try CM170Protocol.validateIdentificationResponse(response))
     }
 
     func testObservedCM170IdentificationPacket() throws {
@@ -159,9 +168,12 @@ final class CM170ProtocolTests: XCTestCase {
         _ = try session.identificationTransaction()
         try session.identificationRequestWasSent()
 
-        var identification = [UInt8](repeating: 0xFF, count: 31)
-        identification[0] = 0x02
-        identification[23...25] = ArraySlice("323".utf8)
+        let identification: [UInt8] = [
+            0x02, 0x88, 0x00, 0x88, 0x47, 0x82, 0x87, 0x88,
+            0x86, 0x04, 0x07, 0xA4, 0x38, 0x81, 0xE7, 0x57,
+            0x85, 0x02, 0x26, 0x11, 0x62, 0x17, 0x88, 0x38,
+            0x08, 0x14, 0x28, 0x64, 0x81, 0x15, 0x00
+        ]
         try session.acceptIdentificationResponse(identification)
 
         XCTAssertEqual(session.state, .identified)
