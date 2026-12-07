@@ -119,6 +119,14 @@ final class CM170HIDMonitor: ObservableObject {
             Unmanaged.passUnretained(self).toOpaque()
         )
 
+        // Register first, then schedule the device so IOKit can deliver
+        // asynchronous input reports on the app's main run loop.
+        IOHIDDeviceScheduleWithRunLoop(
+            device,
+            CFRunLoopGetMain(),
+            ("kCFRunLoopDefaultMode" as CFString)
+        )
+
         let result = request.withUnsafeBufferPointer { bytes in
             IOHIDDeviceSetReport(
                 device,
@@ -155,6 +163,11 @@ final class CM170HIDMonitor: ObservableObject {
     deinit {
         pollTimer?.invalidate()
         if let activeDevice {
+            IOHIDDeviceUnscheduleFromRunLoop(
+                activeDevice,
+                CFRunLoopGetMain(),
+                ("kCFRunLoopDefaultMode" as CFString)
+            )
         }
         if let manager {
             IOHIDManagerUnscheduleFromRunLoop(
