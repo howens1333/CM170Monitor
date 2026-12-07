@@ -55,6 +55,35 @@ enum CM170HIDFraming {
         return [UInt8(command.count)] + command
     }
 
+    /// Live polls on the CM-170 produce a one-byte 0x03 acknowledgement,
+    /// followed by a separate 31-byte data report. The acknowledgement is a
+    /// complete control response, not the first byte of the data payload.
+    static func appendLiveInputReport(
+        _ report: [UInt8],
+        to accumulated: inout [UInt8],
+        expectedLength: Int
+    ) throws -> Bool {
+        guard !report.isEmpty else {
+            throw CM170HIDFramingError.emptyInputReport
+        }
+        let count = Int(report[0])
+        guard count <= report.count - 1 else {
+            throw CM170HIDFramingError.invalidPacketCount(
+                declared: count,
+                available: report.count - 1
+            )
+        }
+        let payload = Array(report[1..<(1 + count)])
+        if accumulated.isEmpty, payload == [0x03] {
+            return false
+        }
+        return try appendInputReport(
+            report,
+            to: &accumulated,
+            expectedLength: expectedLength
+        )
+    }
+
     /// Reassembles HTUSB input packets, whose first byte is the payload count.
     /// Returns nil until the complete logical response has arrived.
     static func appendInputReport(
