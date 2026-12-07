@@ -118,7 +118,7 @@ final class CM170HIDMonitor: ObservableObject {
         buffer.initialize(repeating: 0, count: 32)
         inputReportBuffer = buffer
 
-        let result = IOHIDDeviceRegisterInputReportCallback(
+        IOHIDDeviceRegisterInputReportCallback(
             device,
             buffer,
             32,
@@ -144,10 +144,6 @@ final class CM170HIDMonitor: ObservableObject {
             CFRunLoopMode.defaultMode.rawValue
         )
 
-        if result != kIOReturnSuccess {
-            lastTransportError = "Could not register USB input reports (\(result))."
-            status = "USB connected · input monitoring unavailable"
-        }
     }
 
     /// Sends the known SE323 K identification request. This is deliberately
@@ -191,11 +187,16 @@ final class CM170HIDMonitor: ObservableObject {
         }
     }
 
+    private var isTransactionIdle: Bool {
+        if case nil = transactionKind { return true }
+        return false
+    }
+
     private func beginLivePoll() {
         guard isMonitoring,
               let device = activeDevice,
               session.state == .identified,
-              transactionKind == nil else { return }
+              isTransactionIdle else { return }
 
         let sequence = nextSequence
         do {
