@@ -78,17 +78,13 @@ struct CM170ProtocolSession {
         state = .awaitingLiveResponse(sequence: sequence)
     }
 
-    mutating func acceptLiveResponse(_ bytes: [UInt8], timestamp: Date = Date()) throws -> CM170LiveReading {
-        guard case .awaitingLiveResponse(let sequence) = state else {
+    mutating func acceptLivePayload(_ bytes: [UInt8]) throws -> [UInt8] {
+        guard case .awaitingLiveResponse = state else {
             throw CM170SessionError.invalidState(expected: "awaiting live response", actual: state)
         }
-        let reading = try CM170Protocol.decodeLiveResponse(
-            bytes,
-            expectedSequence: sequence,
-            timestamp: timestamp
-        )
+        try CM170Protocol.validateLivePayload(bytes)
         state = .identified
-        return reading
+        return bytes
     }
 
     private static func makeTransaction(command: [UInt8], responseLength: Int) throws -> CM170HIDTransaction {
