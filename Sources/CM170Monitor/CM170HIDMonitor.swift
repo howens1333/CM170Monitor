@@ -88,8 +88,8 @@ final class CM170HIDMonitor: ObservableObject {
 
     private func beginIdentificationHandshake(with device: IOHIDDevice) {
         // The official SE323 software uses this seven-byte 'P' request
-        // during connection setup. The CM-170 HID descriptor defines
-        // eight-byte feature reports, so the final byte is zero padding.
+        // during connection setup. The CM-170 exposes an eight-byte
+        // feature report; send the command through that report channel.
         let request: [UInt8] = [0x02, 0x50, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00]
 
         if inputReportBuffer == nil {
@@ -130,7 +130,7 @@ final class CM170HIDMonitor: ObservableObject {
         let result = request.withUnsafeBufferPointer { bytes in
             IOHIDDeviceSetReport(
                 device,
-                kIOHIDReportTypeOutput,
+                kIOHIDReportTypeFeature,
                 0,
                 bytes.baseAddress!,
                 CFIndex(bytes.count)
