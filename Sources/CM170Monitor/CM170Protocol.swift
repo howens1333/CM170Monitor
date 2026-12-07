@@ -21,15 +21,12 @@ enum CM170Protocol {
         guard bytes.count == identificationResponseLength else {
             throw CM170ProtocolError.invalidLength(expected: identificationResponseLength, actual: bytes.count)
         }
-        // The physical meter's first observed identification packet uses a
-        // 31-byte HTUSB payload, starts with 0x02, and carries the documented
-        // "323" model signature at offsets 23...25. The previously assumed
-        // 0x04/0x05 markers do not appear in the actual device response.
+        // The CM-170's observed reply to the SE323 identification request is
+        // a 31-byte payload beginning with 0x02. The earlier "323" ASCII check
+        // was inferred from a single different capture and is not a documented
+        // identifier; do not reject a valid-length command response on that basis.
         guard bytes[0] == 0x02 else {
             throw CM170ProtocolError.invalidIdentificationMarkers
-        }
-        guard Array(bytes[23...25]) == Array("323".utf8) else {
-            throw CM170ProtocolError.unexpectedModelSignature
         }
     }
 
@@ -120,7 +117,6 @@ enum CM170MeasurementRange: Equatable {
 enum CM170ProtocolError: Error, Equatable, LocalizedError {
     case invalidLength(expected: Int, actual: Int)
     case invalidIdentificationMarkers
-    case unexpectedModelSignature
     case invalidLiveMarkers
     case sequenceMismatch(expected: UInt8, received: UInt8)
 
@@ -130,8 +126,6 @@ enum CM170ProtocolError: Error, Equatable, LocalizedError {
             return "Expected a \(expected)-byte logical response; received \(actual) bytes."
         case .invalidIdentificationMarkers:
             return "The identification response markers were invalid."
-        case .unexpectedModelSignature:
-            return "The device did not identify itself as a CM-323-series meter."
         case .invalidLiveMarkers:
             return "The live-reading response markers were invalid."
         case .sequenceMismatch(let expected, let received):
