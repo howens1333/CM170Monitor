@@ -31,6 +31,12 @@ struct MenuContentView: View {
             .textSelection(.enabled)
             .lineLimit(2)
 
+        Text(hardware.hidDiagnostics)
+            .font(.system(.caption2, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .lineLimit(3)
+
         if hardware.isConnected {
             if hardware.isMonitoring {
                 Button {
