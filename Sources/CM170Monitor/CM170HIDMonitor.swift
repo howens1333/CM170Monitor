@@ -6,16 +6,37 @@ import IOKit.hid
 final class CM170HIDMonitor: ObservableObject {
     @Published private(set) var status = "Searching for CM-170"
     @Published private(set) var isConnected = false
+    @Published private(set) var isIdentified = false
+    @Published private(set) var isMonitoring = false
     @Published private(set) var productName = "CM-170"
     @Published private(set) var lastResponse = "No protocol response yet"
+    @Published private(set) var lastTransportError: String?
 
+    private weak var store: SPLDataStore?
     private var manager: IOHIDManager?
+    private var discoveryTimer: Timer?
     private var pollTimer: Timer?
+    private var transactionTimeout: Timer?
     private var activeDevice: IOHIDDevice?
     private var inputReportBuffer: UnsafeMutablePointer<UInt8>?
+    private var session = CM170ProtocolSession()
+    private var responseBuffer: [UInt8] = []
+    private var nextSequence: UInt8 = 0
+    private var transactionKind: TransactionKind?
+    private var transactionGeneration = 0
 
-    init() {
+    private enum TransactionKind {
+        case identification
+        case live(sequence: UInt8)
+    }
+
+    init(store: SPLDataStore? = nil) {
+        self.store = store
         startMonitoring()
+    }
+
+    func attach(store: SPLDataStore) {
+        self.store = store
     }
 
     private func startMonitoring() {
@@ -46,10 +67,8 @@ final class CM170HIDMonitor: ObservableObject {
 
         manager = newManager
         refreshConnection()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.refreshConnection()
-            }
+        discoveryTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshConnection() }
         }
     }
 
@@ -57,16 +76,21 @@ final class CM170HIDMonitor: ObservableObject {
         guard let manager else { return }
         let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> ?? []
         guard let device = devices.first else {
-            if let activeDevice {
-                IOHIDDeviceUnscheduleFromRunLoop(
-                    activeDevice,
-                    CFRunLoopGetMain(),
-                    CFRunLoopMode.defaultMode.rawValue
-                )
-                self.activeDevice = nil
+            if activeDevice != nil {
+                stopLiveMonitoring()
+                if let activeDevice {
+                    IOHIDDeviceUnscheduleFromRunLoop(
+                        activeDevice,
+                        CFRunLoopGetMain(),
+                        CFRunLoopMode.defaultMode.rawValue
+                    )
+                }
+                activeDevice = nil
+                session.deviceDisconnected()
                 lastResponse = "No protocol response yet"
             }
             isConnected = false
+            isIdentified = false
             productName = "CM-170"
             status = "CM-170 not detected"
             return
@@ -82,22 +106,19 @@ final class CM170HIDMonitor: ObservableObject {
 
         if activeDevice == nil {
             activeDevice = device
-            beginPassiveMonitoring(with: device)
+            session.deviceConnected()
+            beginInputMonitoring(with: device)
+            status = "USB connected · ready to identify"
         }
     }
 
-    private func beginPassiveMonitoring(with device: IOHIDDevice) {
-        // Listen for reports without sending commands. The previous output-report
-        // experiment destabilized the host USB connection, so keep this passive
-        // until the device's command framing is verified.
-        if inputReportBuffer == nil {
-            let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 32)
-            buffer.initialize(repeating: 0, count: 32)
-            inputReportBuffer = buffer
-        }
-        guard let buffer = inputReportBuffer else { return }
+    private func beginInputMonitoring(with device: IOHIDDevice) {
+        guard inputReportBuffer == nil else { return }
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 32)
+        buffer.initialize(repeating: 0, count: 32)
+        inputReportBuffer = buffer
 
-        IOHIDDeviceRegisterInputReportCallback(
+        let result = IOHIDDeviceRegisterInputReportCallback(
             device,
             buffer,
             32,
@@ -122,27 +143,200 @@ final class CM170HIDMonitor: ObservableObject {
             CFRunLoopGetMain(),
             CFRunLoopMode.defaultMode.rawValue
         )
-        status = "USB connected · protocol handshake not yet run"
 
+        if result != kIOReturnSuccess {
+            lastTransportError = "Could not register USB input reports (\(result))."
+            status = "USB connected · input monitoring unavailable"
+        }
     }
 
-    private func handleInputReport(_ bytes: [UInt8]) {
-        guard bytes.count == 32 else {
-            lastResponse = "Received HID report (\(bytes.count) bytes)"
+    /// Sends the known SE323 K identification request. This is deliberately
+    /// user-triggered; merely plugging in the meter never transmits a command.
+    func identifyAndStartMonitoring() {
+        guard let device = activeDevice else {
+            status = "Connect the CM-170 first"
+            return
+        }
+        guard session.state == .readyForIdentification else {
+            status = "Meter is not ready for identification"
             return
         }
 
-        let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
-        lastResponse = hex
+        do {
+            let transaction = try session.identificationTransaction()
+            try send(transaction, to: device)
+            try session.identificationRequestWasSent()
+            beginTransaction(.identification, timeout: 2.0)
+            status = "Sending identification request…"
+            lastTransportError = nil
+        } catch {
+            failTransaction(error.localizedDescription)
+        }
+    }
 
-        // A passive report is not proof of a successful K identification
-        // handshake. Keep physical USB presence separate from protocol
-        // identification until an explicit request/response succeeds.
-        status = "USB connected · passive report received (unidentified)"
+    func stopLiveMonitoring() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+        transactionTimeout?.invalidate()
+        transactionTimeout = nil
+        transactionGeneration &+= 1
+        transactionKind = nil
+        responseBuffer.removeAll()
+        isMonitoring = false
+        if isConnected {
+            session = CM170ProtocolSession()
+            session.deviceConnected()
+            isIdentified = false
+            status = "USB connected · ready to identify"
+        }
+    }
+
+    private func beginLivePoll() {
+        guard isMonitoring,
+              let device = activeDevice,
+              session.state == .identified,
+              transactionKind == nil else { return }
+
+        let sequence = nextSequence
+        do {
+            let transaction = try session.livePollTransaction(sequence: sequence)
+            try send(transaction, to: device)
+            try session.livePollRequestWasSent(sequence: sequence)
+            beginTransaction(.live(sequence: sequence), timeout: 2.0)
+        } catch {
+            failTransaction(error.localizedDescription)
+        }
+    }
+
+    private func send(_ transaction: CM170HIDTransaction, to device: IOHIDDevice) throws {
+        // macOS IOKit receives the report ID as a separate argument. The CM-170
+        // descriptor declares no report IDs, so report ID 0 is passed separately
+        // and is not duplicated in either report buffer.
+        try setReport(
+            device,
+            type: kIOHIDReportTypeFeature,
+            bytes: transaction.writeCommandFeaturePayload
+        )
+        try setReport(
+            device,
+            type: kIOHIDReportTypeOutput,
+            bytes: transaction.outputCommandPayload
+        )
+        try setReport(
+            device,
+            type: kIOHIDReportTypeFeature,
+            bytes: transaction.readDataFeaturePayload
+        )
+    }
+
+    private func setReport(
+        _ device: IOHIDDevice,
+        type: IOHIDReportType,
+        bytes: [UInt8]
+    ) throws {
+        let result = bytes.withUnsafeBufferPointer { buffer in
+            IOHIDDeviceSetReport(
+                device,
+                type,
+                CFIndex(CM170HIDFraming.reportID),
+                buffer.baseAddress,
+                CFIndex(buffer.count)
+            )
+        }
+        guard result == kIOReturnSuccess else {
+            throw CM170TransportError.reportWriteFailed(type: type, code: result)
+        }
+    }
+
+    private func beginTransaction(_ kind: TransactionKind, timeout: TimeInterval) {
+        transactionGeneration &+= 1
+        let generation = transactionGeneration
+        transactionKind = kind
+        responseBuffer.removeAll(keepingCapacity: true)
+        transactionTimeout?.invalidate()
+        transactionTimeout = Timer.scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.transactionGeneration == generation else { return }
+                self.failTransaction("Timed out waiting for a complete 32-byte meter response.")
+            }
+        }
+    }
+
+    private func handleInputReport(_ bytes: [UInt8]) {
+        guard transactionKind != nil else {
+            let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
+            lastResponse = "Unsolicited HID report: \(hex)"
+            return
+        }
+
+        do {
+            let complete = try CM170HIDFraming.appendInputReport(
+                bytes,
+                to: &responseBuffer,
+                expectedLength: CM170Protocol.logicalResponseLength
+            )
+            guard complete else { return }
+
+            transactionTimeout?.invalidate()
+            transactionTimeout = nil
+            let kind = transactionKind
+            transactionKind = nil
+            let response = responseBuffer
+            responseBuffer.removeAll(keepingCapacity: true)
+            lastResponse = response.map { String(format: "%02X", $0) }.joined(separator: " ")
+
+            switch kind {
+            case .identification:
+                try session.acceptIdentificationResponse(response)
+                isIdentified = true
+                isMonitoring = true
+                status = "CM-170 identified · live monitoring"
+                pollTimer?.invalidate()
+                pollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                    Task { @MainActor in self?.beginLivePoll() }
+                }
+                beginLivePoll()
+            case .live(let sequence):
+                let reading = try session.acceptLiveResponse(response)
+                nextSequence = sequence &+ 1
+                store?.receiveMeterReading(
+                    reading.decibels,
+                    weighting: "A",
+                    response: "Slow",
+                    source: "CM170"
+                )
+                lastResponse = String(format: "%.1f dB · raw 0x%04X · range %@", reading.decibels, reading.rawValue, reading.range.displayName)
+                status = "CM-170 live · receiving measurements"
+            case nil:
+                break
+            }
+        } catch {
+            failTransaction(error.localizedDescription)
+        }
+    }
+
+    private func failTransaction(_ message: String) {
+        transactionTimeout?.invalidate()
+        transactionTimeout = nil
+        pollTimer?.invalidate()
+        pollTimer = nil
+        transactionGeneration &+= 1
+        transactionKind = nil
+        responseBuffer.removeAll()
+        isMonitoring = false
+        isIdentified = false
+        lastTransportError = message
+        status = "USB connected · communication failed"
+        if isConnected {
+            session = CM170ProtocolSession()
+            session.deviceConnected()
+        }
     }
 
     deinit {
+        discoveryTimer?.invalidate()
         pollTimer?.invalidate()
+        transactionTimeout?.invalidate()
         if let activeDevice {
             IOHIDDeviceUnscheduleFromRunLoop(
                 activeDevice,
@@ -159,5 +353,16 @@ final class CM170HIDMonitor: ObservableObject {
             IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
         }
         inputReportBuffer?.deallocate()
+    }
+}
+
+private enum CM170TransportError: Error, LocalizedError {
+    case reportWriteFailed(type: IOHIDReportType, code: IOReturn)
+
+    var errorDescription: String? {
+        switch self {
+        case .reportWriteFailed(let type, let code):
+            return "Could not send HID report type \(type) (IOKit error \(code))."
+        }
     }
 }
