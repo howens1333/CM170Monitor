@@ -3,12 +3,11 @@ import Foundation
 /// HTUSB's logical HID framing, kept separate from IOKit calls.
 ///
 /// The arrays returned here exclude the HID report-ID byte. With the inspected
-/// descriptor declaring no Report ID, the IOKit reportID argument is 0. The
-/// physical IOKit buffer lengths still require runtime confirmation on macOS;
-/// this type does not send anything to the device.
+/// descriptor declaring no Report ID, the IOKit reportID argument is 0. Feature
+/// and output reports are padded to their descriptor-declared eight-byte size.
 enum CM170HIDFraming {
     static let reportID: UInt32 = 0
-    static let featureReportLength = 7
+    static let featureReportLength = 8
     static let outputReportLength = 8
 
     enum Operation: UInt8 {
@@ -28,7 +27,8 @@ enum CM170HIDFraming {
         return [
             0x43, Operation.writeCommand.rawValue, 0x00,
             UInt8((commandLength >> 8) & 0xFF), 0x00, 0x00,
-            UInt8(commandLength & 0xFF)
+            UInt8(commandLength & 0xFF),
+            0x00
         ]
     }
 
@@ -43,7 +43,7 @@ enum CM170HIDFraming {
         }
         return [
             0x43, Operation.readData.rawValue, UInt8(responseLength),
-            0x00, 0x00, 0x00, 0x00
+            0x00, 0x00, 0x00, 0x00, 0x00
         ]
     }
 
