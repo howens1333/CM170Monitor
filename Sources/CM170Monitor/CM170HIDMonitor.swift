@@ -18,6 +18,8 @@ final class CM170HIDMonitor: ObservableObject {
     @Published private(set) var deviceOpenStatus = "Not yet matched"
     @Published private(set) var deviceDescriptorSummary = "Not detected"
     @Published private(set) var lastTransportStage = "No HID transaction sent"
+    let communicationPaused = true
+    let communicationPauseReason = "Active USB requests are disabled after repeated IOKit feature-report timeouts."
     private var inputCallbackCount = 0
     private var recentHIDReports: [String] = []
 
@@ -267,6 +269,11 @@ final class CM170HIDMonitor: ObservableObject {
     /// Sends the known SE323 K identification request. This is deliberately
     /// user-triggered; merely plugging in the meter never transmits a command.
     func identifyAndStartMonitoring() {
+        guard !communicationPaused else {
+            status = communicationPauseReason
+            lastTransportError = "No USB reports were sent. Active communication is locked pending protocol and hardware review."
+            return
+        }
         guard let device = activeDevice else {
             status = "Connect the CM-170 first"
             return
@@ -321,6 +328,8 @@ final class CM170HIDMonitor: ObservableObject {
             "Last response: \(lastResponse)",
             "USB error: \(lastTransportError ?? "None")",
             "Last transport stage: \(lastTransportStage)",
+            "Active USB communication: \(communicationPaused ? "DISABLED" : "ENABLED")",
+            "Communication pause reason: \(communicationPauseReason)",
             "Input Monitoring permission: \(inputMonitoringPermission)",
             "Device requires Input Monitoring: \(deviceAccessRequirement)",
             "IOHIDDeviceOpen result: \(deviceOpenStatus)",
