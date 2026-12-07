@@ -11,10 +11,9 @@ final class CM170ProtocolTests: XCTestCase {
     }
 
     func testIdentificationSignature() throws {
-        var response = [UInt8](repeating: 0, count: 32)
-        response[0] = 0x04
+        var response = [UInt8](repeating: 0xFF, count: 31)
+        response[0] = 0x02
         response[23...25] = ArraySlice("323".utf8)
-        response[31] = 0x05
         XCTAssertNoThrow(try CM170Protocol.validateIdentificationResponse(response))
     }
 
@@ -129,7 +128,7 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertThrowsError(try session.livePollTransaction(sequence: 1))
 
         let transaction = try session.identificationTransaction()
-        XCTAssertEqual(transaction.expectedResponseLength, 32)
+        XCTAssertEqual(transaction.expectedResponseLength, 31)
         XCTAssertEqual(transaction.outputCommandPayload, [0x07, 0x02, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x03])
 
         try session.identificationRequestWasSent()
@@ -143,15 +142,15 @@ final class CM170ProtocolTests: XCTestCase {
         _ = try session.identificationTransaction()
         try session.identificationRequestWasSent()
 
-        var identification = [UInt8](repeating: 0, count: 32)
-        identification[0] = 0x04
+        var identification = [UInt8](repeating: 0xFF, count: 31)
+        identification[0] = 0x02
         identification[23...25] = ArraySlice("323".utf8)
-        identification[31] = 0x05
         try session.acceptIdentificationResponse(identification)
 
         XCTAssertEqual(session.state, .identified)
         let poll = try session.livePollTransaction(sequence: 0x31)
         XCTAssertEqual(poll.outputCommandPayload, [0x07, 0x02, 0x41, 0x00, 0x00, 0x00, 0x31, 0x03])
+        XCTAssertEqual(poll.expectedResponseLength, 32)
     }
 
     func testSessionRejectsInvalidIdentificationAndDoesNotEnablePolling() throws {
