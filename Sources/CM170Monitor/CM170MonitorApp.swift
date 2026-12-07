@@ -2,8 +2,14 @@ import SwiftUI
 
 @main
 struct CM170MonitorApp: App {
-    @StateObject private var store = SPLDataStore()
-    @StateObject private var hardware = CM170HIDMonitor()
+    @StateObject private var store: SPLDataStore
+    @StateObject private var hardware: CM170HIDMonitor
+
+    init() {
+        let dataStore = SPLDataStore()
+        _store = StateObject(wrappedValue: dataStore)
+        _hardware = StateObject(wrappedValue: CM170HIDMonitor(store: dataStore))
+    }
 
     var body: some Scene {
         MenuBarExtra("CM170 Monitor", systemImage: "waveform") {
