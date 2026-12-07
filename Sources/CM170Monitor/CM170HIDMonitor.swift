@@ -285,10 +285,19 @@ final class CM170HIDMonitor: ObservableObject {
         }
 
         do {
+            let expectedLength: Int
+            switch transactionKind {
+            case .identification:
+                expectedLength = CM170Protocol.identificationResponseLength
+            case .live:
+                expectedLength = CM170Protocol.logicalResponseLength
+            case nil:
+                return
+            }
             let complete = try CM170HIDFraming.appendInputReport(
                 bytes,
                 to: &responseBuffer,
-                expectedLength: CM170Protocol.logicalResponseLength
+                expectedLength: expectedLength
             )
             guard complete else { return }
 
