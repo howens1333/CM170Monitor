@@ -21,7 +21,13 @@ struct MenuContentView: View {
             Image(systemName: hardware.isConnected ? "cable.connector" : "cable.connector.slash")
                 .foregroundStyle(hardware.isConnected ? .green : .secondary)
         }
-        .help("USB HID connection status. Live SPL decoding is not implemented yet.")
+        .help("USB HID connection and identification handshake status.")
+
+        Text(hardware.lastResponse)
+            .font(.system(.caption2, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .lineLimit(2)
 
         Text(store.status)
             .disabled(true)
