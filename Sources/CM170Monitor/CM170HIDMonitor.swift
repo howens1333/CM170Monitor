@@ -130,7 +130,7 @@ final class CM170HIDMonitor: ObservableObject {
         let result = request.withUnsafeBufferPointer { bytes in
             IOHIDDeviceSetReport(
                 device,
-                kIOHIDReportTypeFeature,
+                kIOHIDReportTypeOutput,
                 0,
                 bytes.baseAddress!,
                 CFIndex(bytes.count)
