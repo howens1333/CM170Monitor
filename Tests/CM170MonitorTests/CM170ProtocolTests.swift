@@ -71,6 +71,56 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertEqual(reading.range, .unknown(0x99))
     }
 
+
+    func testWriteCommandFeaturePayloadMatchesHTUSBHeader() throws {
+        XCTAssertEqual(
+            try CM170HIDFraming.writeCommandFeaturePayload(commandLength: 7),
+            [0x43, 0x01, 0x00, 0x00, 0x00, 0x00, 0x07]
+        )
+    }
+
+    func testReadDataFeaturePayloadMatchesHTUSBHeader() throws {
+        XCTAssertEqual(
+            try CM170HIDFraming.readDataFeaturePayload(responseLength: 32),
+            [0x43, 0x04, 0x20, 0x00, 0x00, 0x00, 0x00]
+        )
+    }
+
+    func testOutputPayloadIncludesCountPrefix() throws {
+        XCTAssertEqual(
+            try CM170HIDFraming.outputCommandPayload(CM170Protocol.identificationCommand),
+            [0x07, 0x02, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x03]
+        )
+    }
+
+    func testInputReportsReassembleLogicalResponse() throws {
+        var assembled: [UInt8] = []
+        let first = [0x03, 0x10, 0x11, 0x12, 0x00, 0x00, 0x00, 0x00]
+        let second = [0x02, 0x13, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00]
+
+        XCTAssertFalse(try CM170HIDFraming.appendInputReport(first, to: &assembled, expectedLength: 5))
+        XCTAssertTrue(try CM170HIDFraming.appendInputReport(second, to: &assembled, expectedLength: 5))
+        XCTAssertEqual(assembled, [0x10, 0x11, 0x12, 0x13, 0x14])
+    }
+
+    func testInputReportRejectsInvalidCount() {
+        var assembled: [UInt8] = []
+        XCTAssertThrowsError(
+            try CM170HIDFraming.appendInputReport([0x04, 0x01, 0x02], to: &assembled, expectedLength: 4)
+        ) { error in
+            XCTAssertEqual(error as? CM170HIDFramingError, .invalidPacketCount(declared: 4, available: 2))
+        }
+    }
+
+    func testInputReportRejectsResponseOverflow() {
+        var assembled: [UInt8] = [0x01, 0x02, 0x03]
+        XCTAssertThrowsError(
+            try CM170HIDFraming.appendInputReport([0x02, 0x04, 0x05], to: &assembled, expectedLength: 4)
+        ) { error in
+            XCTAssertEqual(error as? CM170HIDFramingError, .responseOverflow(expected: 4, received: 5))
+        }
+    }
+
     private func makeLiveResponse(sequence: UInt8) -> [UInt8] {
         var response = [UInt8](repeating: 0, count: 32)
         response[0] = 0x02
