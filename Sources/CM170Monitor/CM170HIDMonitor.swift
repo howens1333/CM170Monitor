@@ -235,12 +235,15 @@ final class CM170HIDMonitor: ObservableObject {
         type: IOHIDReportType,
         bytes: [UInt8]
     ) throws {
-        let result = bytes.withUnsafeBufferPointer { buffer in
-            IOHIDDeviceSetReport(
+        let result = bytes.withUnsafeBufferPointer { buffer -> IOReturn in
+            guard let baseAddress = buffer.baseAddress else {
+                return kIOReturnBadArgument
+            }
+            return IOHIDDeviceSetReport(
                 device,
                 type,
                 CFIndex(CM170HIDFraming.reportID),
-                buffer.baseAddress,
+                baseAddress,
                 CFIndex(buffer.count)
             )
         }
