@@ -32,7 +32,7 @@ final class CM170HIDMonitor: ObservableObject {
         IOHIDManagerScheduleWithRunLoop(
             newManager,
             CFRunLoopGetMain(),
-            kCFRunLoopDefaultMode
+            kCFRunLoopDefaultMode!
         )
 
         let result = IOHIDManagerOpen(
@@ -61,7 +61,7 @@ final class CM170HIDMonitor: ObservableObject {
                 IOHIDDeviceUnscheduleFromRunLoop(
                     activeDevice,
                     CFRunLoopGetMain(),
-                    kCFRunLoopDefaultMode
+                    kCFRunLoopDefaultMode!
                 )
                 self.activeDevice = nil
                 lastResponse = "No protocol response yet"
@@ -124,7 +124,7 @@ final class CM170HIDMonitor: ObservableObject {
         IOHIDDeviceScheduleWithRunLoop(
             device,
             CFRunLoopGetMain(),
-            kCFRunLoopDefaultMode
+            kCFRunLoopDefaultMode!
         )
 
         let result = request.withUnsafeBufferPointer { bytes in
@@ -166,14 +166,14 @@ final class CM170HIDMonitor: ObservableObject {
             IOHIDDeviceUnscheduleFromRunLoop(
                 activeDevice,
                 CFRunLoopGetMain(),
-                kCFRunLoopDefaultMode
+                kCFRunLoopDefaultMode!
             )
         }
         if let manager {
             IOHIDManagerUnscheduleFromRunLoop(
                 manager,
                 CFRunLoopGetMain(),
-                kCFRunLoopDefaultMode
+                kCFRunLoopDefaultMode!
             )
             IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
         }
