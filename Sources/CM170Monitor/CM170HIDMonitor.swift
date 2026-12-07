@@ -330,7 +330,8 @@ final class CM170HIDMonitor: ObservableObject {
         isMonitoring = false
         isIdentified = false
         lastTransportError = message
-        status = "USB connected · communication failed"
+        // Keep the failure reason in the primary menu status as well as the optional detail row.
+        status = "USB communication failed: \(message)"
         if isConnected {
             session = CM170ProtocolSession()
             session.deviceConnected()
