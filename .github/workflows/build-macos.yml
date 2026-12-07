@@ -2,7 +2,7 @@ name: Build macOS app
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/live-hid-protocol]
   workflow_dispatch:
 
 permissions:
@@ -20,6 +20,9 @@ jobs:
         run: |
           xcodebuild -version
           swift --version
+
+      - name: Run protocol tests
+        run: swift test
 
       - name: Build release executable
         run: swift build -c release
