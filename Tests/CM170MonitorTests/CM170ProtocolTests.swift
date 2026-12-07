@@ -17,6 +17,22 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertNoThrow(try CM170Protocol.validateIdentificationResponse(response))
     }
 
+    func testObservedCM170IdentificationPacket() throws {
+        let report: [UInt8] = [
+            0x1F, 0x02, 0xF4, 0x5A, 0xA6, 0x08, 0x88, 0xFF,
+            0xFF, 0xFF, 0x00, 0x16, 0x00, 0xA2, 0x05, 0x00,
+            0x0F, 0xFF, 0xFF, 0xFF, 0x00, 0xDC, 0xFF, 0xFF,
+            0x33, 0x32, 0x33, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
+        ]
+        var payload: [UInt8] = []
+        XCTAssertTrue(try CM170HIDFraming.appendInputReport(
+            report,
+            to: &payload,
+            expectedLength: CM170Protocol.identificationResponseLength
+        ))
+        XCTAssertNoThrow(try CM170Protocol.validateIdentificationResponse(payload))
+    }
+
     func testDecodesDefaultBigEndianValueAndRange() throws {
         var response = makeLiveResponse(sequence: 0x2A)
         response[3] = 0x22
@@ -129,6 +145,7 @@ final class CM170ProtocolTests: XCTestCase {
 
         let transaction = try session.identificationTransaction()
         XCTAssertEqual(transaction.expectedResponseLength, 31)
+        XCTAssertEqual(transaction.readDataFeaturePayload, [0x43, 0x04, 0x1F, 0x00, 0x00, 0x00, 0x00, 0x00])
         XCTAssertEqual(transaction.outputCommandPayload, [0x07, 0x02, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x03])
 
         try session.identificationRequestWasSent()
@@ -168,10 +185,9 @@ final class CM170ProtocolTests: XCTestCase {
         session.deviceConnected()
         try session.identificationRequestWasSent()
 
-        var identification = [UInt8](repeating: 0, count: 32)
-        identification[0] = 0x04
+        var identification = [UInt8](repeating: 0xFF, count: 31)
+        identification[0] = 0x02
         identification[23...25] = ArraySlice("323".utf8)
-        identification[31] = 0x05
         try session.acceptIdentificationResponse(identification)
 
         try session.livePollRequestWasSent(sequence: 0x22)
