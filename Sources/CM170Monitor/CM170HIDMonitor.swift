@@ -184,8 +184,9 @@ final class CM170HIDMonitor: ObservableObject {
             : "Open failed (IOKit \(result))"
 
         guard result == kIOReturnSuccess else {
-            if let activeDevice, CFEqual(activeDevice as CFTypeRef, device as CFTypeRef) {
-                activeDevice = nil
+            if let currentDevice = self.activeDevice,
+               CFEqual(currentDevice as CFTypeRef, device as CFTypeRef) {
+                self.activeDevice = nil
             }
             isIdentified = false
             isMonitoring = false
