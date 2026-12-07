@@ -192,6 +192,25 @@ final class CM170HIDMonitor: ObservableObject {
         }
     }
 
+    /// A complete, clipboard-friendly snapshot for troubleshooting.
+    var copyableDiagnostics: String {
+        let timestamp = ISO8601DateFormatter().string(from: Date())
+        return [
+            "CM170 Monitor Diagnostics",
+            "Captured: \\(timestamp)",
+            "Device: \\(productName)",
+            "Connected: \\(isConnected ? "Yes" : "No")",
+            "Identified: \\(isIdentified ? "Yes" : "No")",
+            "Monitoring: \\(isMonitoring ? "Yes" : "No")",
+            "Status: \\(status)",
+            "Last response: \\(lastResponse)",
+            "USB error: \\(lastTransportError ?? "None")",
+            "",
+            "Recent HID reports:",
+            hidDiagnostics
+        ].joined(separator: "\\n")
+    }
+
     private var isTransactionIdle: Bool {
         if case nil = transactionKind { return true }
         return false
