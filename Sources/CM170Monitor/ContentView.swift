@@ -17,6 +17,8 @@ struct MenuContentView: View {
 
         Label {
             Text(hardware.status)
+                .lineLimit(3)
+                .textSelection(.enabled)
         } icon: {
             Image(systemName: hardware.isConnected ? "cable.connector" : "cable.connector.slash")
                 .foregroundStyle(hardware.isConnected ? .green : .secondary)
