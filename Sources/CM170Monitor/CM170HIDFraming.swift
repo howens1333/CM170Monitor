@@ -34,14 +34,16 @@ enum CM170HIDFraming {
 
     /// Feature-report payload used by HTUSB_ReadData for the 32-byte response.
     static func readDataFeaturePayload(responseLength: Int) throws -> [UInt8] {
-        guard (1...Int(UInt16.max)).contains(responseLength) else {
+        // The HTUSB read-data selector stores the requested byte count in
+        // header byte 2. This operation is only used for the 32-byte CM-170
+        // logical response; reject larger values rather than guessing at
+        // undocumented extended-length fields.
+        guard (1...0xFF).contains(responseLength) else {
             throw CM170HIDFramingError.invalidResponseLength(responseLength)
         }
         return [
-            0x43, Operation.readData.rawValue,
-            UInt8((responseLength >> 8) & 0xFF),
-            0x00, 0x00, 0x00,
-            UInt8(responseLength & 0xFF)
+            0x43, Operation.readData.rawValue, UInt8(responseLength),
+            0x00, 0x00, 0x00, 0x00
         ]
     }
 
