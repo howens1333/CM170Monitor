@@ -305,8 +305,8 @@ final class SPLDataStore: ObservableObject {
         let now = Date()
         defer { lastScheduleCheck = now }
         guard scheduleEnabled else { return }
-        let components = calendar.dateComponents([.weekday, .hour, .minute], from: now)
-        guard components.weekday == 1, let hour = components.hour, let minute = components.minute else { return }
+        let components = calendar.dateComponents([.weekday], from: now)
+        guard components.weekday == 1 else { return }
 
         let start = Self.todayAt(hour: 7, minute: 0, calendar: calendar)
         let end = Self.todayAt(hour: 12, minute: 15, calendar: calendar)
