@@ -99,14 +99,6 @@ final class CM170HIDMonitor: ObservableObject {
         }
         guard let buffer = inputReportBuffer else { return }
 
-        // The manager is scheduled on the main run loop, but input callbacks
-        // are delivered through the device's own run-loop scheduling.
-        IOHIDDeviceScheduleWithRunLoop(
-            device,
-            CFRunLoopGetMain(),
-            ("kCFRunLoopDefaultMode" as CFString)
-        )
-
         IOHIDDeviceRegisterInputReportCallback(
             device,
             buffer,
@@ -163,11 +155,6 @@ final class CM170HIDMonitor: ObservableObject {
     deinit {
         pollTimer?.invalidate()
         if let activeDevice {
-            IOHIDDeviceUnscheduleFromRunLoop(
-                activeDevice,
-                CFRunLoopGetMain(),
-                ("kCFRunLoopDefaultMode" as CFString)
-            )
         }
         if let manager {
             IOHIDManagerUnscheduleFromRunLoop(
