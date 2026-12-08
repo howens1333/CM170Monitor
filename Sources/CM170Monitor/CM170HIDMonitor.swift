@@ -373,8 +373,8 @@ final class CM170HIDMonitor: ObservableObject {
         do {
             // Default first contact is deliberately minimal: exactly the SE323
             // K identification transaction, with no recovery write and no drain loop.
-            let helloTag = nextCommandTag()
-            let transaction = try session.identificationTransaction(tag: helloTag)
+            // The original SE323 application sends K with a zero tag.
+            let transaction = try session.identificationTransaction(tag: 0)
             try session.identificationRequestWasSent()
             beginTransaction(.identification) // arms a finite submission timeout
             lastTransportError = nil
@@ -389,8 +389,8 @@ final class CM170HIDMonitor: ObservableObject {
     /// drains stale bridge data, then sends the K identification transaction.
     private func startRecoveryIdentification(on device: IOHIDDevice) throws {
         let recoveryTag = nextCommandTag()
-        let helloTag = nextCommandTag()
-        let transaction = try session.identificationTransaction(tag: helloTag)
+        // K/status is the fixed zero-tag hello request in the original app.
+        let transaction = try session.identificationTransaction(tag: 0)
         beginTransaction(.draining)
         status = "Recovering USB bridge · clearing pending data…"
         lastTransportError = nil
@@ -1002,13 +1002,30 @@ final class CM170HIDMonitor: ObservableObject {
     }
 
     deinit {
-        inputReportBuffer?.deallocate()
+        // Unregister the unretained-self callbacks before releasing their
+        // registered report buffer or closing the manager.
+        if let device = inputDevice, let buffer = inputReportBuffer {
+            IOHIDDeviceRegisterInputReportCallback(device, buffer, 32, nil, nil)
+            IOHIDDeviceUnscheduleFromRunLoop(
+                device,
+                CFRunLoopGetMain(),
+                CFRunLoopMode.defaultMode.rawValue
+            )
+        }
+        if let buffer = inputReportBuffer {
+            buffer.deinitialize(count: 32)
+            buffer.deallocate()
+        }
+        inputReportBuffer = nil
+        inputDevice = nil
         discoveryTimer?.invalidate()
         pollTimer?.invalidate()
         nextChunkTimer?.invalidate()
         transactionTimeout?.invalidate()
         drainWaitTimer?.invalidate()
         if let manager {
+            IOHIDManagerRegisterDeviceMatchingCallback(manager, nil, nil)
+            IOHIDManagerRegisterDeviceRemovalCallback(manager, nil, nil)
             IOHIDManagerUnscheduleFromRunLoop(
                 manager,
                 CFRunLoopGetMain(),
