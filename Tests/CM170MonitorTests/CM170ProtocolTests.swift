@@ -26,7 +26,7 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertThrowsError(try CM170Protocol.validateIdentificationResponse(response))
     }
 
-    func testObservedCM170IdentificationPacket() throws {
+    func testObservedCM170InitializationResponsePacket() throws {
         let report: [UInt8] = [
             0x1F, 0x02, 0xF4, 0x5A, 0xA6, 0x08, 0x88, 0xFF,
             0xFF, 0xFF, 0x00, 0x16, 0x00, 0xA2, 0x05, 0x00,
@@ -60,7 +60,7 @@ final class CM170ProtocolTests: XCTestCase {
     func testOutputPayloadIncludesCountPrefix() throws {
         XCTAssertEqual(
             try CM170HIDFraming.outputCommandPayload(CM170Protocol.identificationCommand),
-            [0x07, 0x02, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x03]
+            [0x07, 0x02, 0x50, 0x00, 0x00, 0x00, 0x00, 0x03]
         )
     }
 
@@ -121,7 +121,7 @@ final class CM170ProtocolTests: XCTestCase {
         let transaction = try session.identificationTransaction()
         XCTAssertEqual(transaction.expectedResponseLength, 31)
         XCTAssertEqual(transaction.readDataFeaturePayload, [0x43, 0x04, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00])
-        XCTAssertEqual(transaction.outputCommandPayload, [0x07, 0x02, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x03])
+        XCTAssertEqual(transaction.outputCommandPayload, [0x07, 0x02, 0x50, 0x00, 0x00, 0x00, 0x00, 0x03])
 
         try session.identificationRequestWasSent()
         XCTAssertEqual(session.state, .awaitingIdentification)
