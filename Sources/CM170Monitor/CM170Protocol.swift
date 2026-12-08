@@ -97,6 +97,7 @@ struct CM170Measurement: Equatable {
 enum CM170ProtocolError: Error, Equatable, LocalizedError {
     case invalidLength(expected: Int, actual: Int)
     case invalidIdentificationMarkers
+    case invalidModelSignature
     case invalidLiveMarkers
     case invalidTag(expected: UInt8, actual: UInt8)
     case invalidMeasurementFrame
@@ -107,7 +108,9 @@ enum CM170ProtocolError: Error, Equatable, LocalizedError {
         case .invalidLength(let expected, let actual):
             return "Expected a \(expected)-byte STX…ETX frame; received \(actual) bytes."
         case .invalidIdentificationMarkers:
-            return "The K/hello reply did not contain the expected STX/ETX markers."
+            return "The K/status reply did not contain the expected 0x04/0x05 envelope."
+        case .invalidModelSignature:
+            return "The K/status reply did not contain the expected CM-170/SE323 model signature (323)."
         case .invalidLiveMarkers:
             return "The A/measurement reply did not contain the expected STX/ETX markers."
         case .invalidTag(let expected, let actual):
