@@ -38,8 +38,7 @@ struct MenuContentView: View {
             .textSelection(.enabled)
             .lineLimit(6)
 
-        if hardware.inputMonitoringPermission != "Granted" {
-            Button {
+        Button {
                 hardware.requestInputMonitoringPermission()
             } label: {
                 Label("Request Input Monitoring Access…", systemImage: "lock.shield")
