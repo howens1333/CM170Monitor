@@ -36,6 +36,13 @@ final class CM170HIDMonitor: ObservableObject {
     private var responseDeadline: Date?
     private var transactionKind: TransactionKind?
     private var transactionGeneration = 0
+    private var drainWaitTimer: Timer?
+    private var drainPollingStarted = false
+    private var drainPollOutstanding = false
+    private var drainQuietPolls = 0
+    private var drainPollCount = 0
+    private var drainPollGeneration = 0
+    private var drainCompletion: (() -> Void)?
     // IOKit report writes can block while the device accepts a report.
     // Keep that wait off the menu-bar app's main thread.
     private let transportQueue = DispatchQueue(
@@ -44,6 +51,7 @@ final class CM170HIDMonitor: ObservableObject {
     )
 
     private enum TransactionKind {
+        case draining
         case identification
         case live(sequence: UInt8)
     }
@@ -314,11 +322,32 @@ final class CM170HIDMonitor: ObservableObject {
             let recoveryTag = nextCommandTag()
             let helloTag = nextCommandTag()
             let transaction = try session.identificationTransaction(tag: helloTag)
-            try session.identificationRequestWasSent()
-            beginTransaction(.identification)
-            status = "Closing prior logger session · identifying CM-170…"
+            beginTransaction(.draining)
+            status = "Recovering USB bridge · clearing pending data…"
             lastTransportError = nil
-            send(transaction, to: device, recoveryCommand: CM170Protocol.endDownloadCommand(tag: recoveryTag))
+            sendRecoveryAndDrain(
+                CM170Protocol.endDownloadCommand(tag: recoveryTag),
+                on: device,
+                generation: transactionGeneration
+            ) { [weak self] in
+                guard let self else { return }
+                do {
+                    try self.session.identificationRequestWasSent()
+                    self.transactionKind = .identification
+                    self.transactionTimeout?.invalidate()
+                    let generation = self.transactionGeneration
+                    self.transactionTimeout = self.scheduleTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
+                        Task { @MainActor in
+                            guard let self, self.transactionGeneration == generation, self.transactionKind != nil else { return }
+                            self.failTransaction("Timed out while submitting K/hello HID reports. Last stage: \(self.lastTransportStage).")
+                        }
+                    }
+                    self.status = "USB buffer cleared · identifying CM-170…"
+                    self.send(transaction, to: device)
+                } catch {
+                    self.failTransaction(error.localizedDescription)
+                }
+            }
         } catch {
             failTransaction(error.localizedDescription)
         }
@@ -447,30 +476,130 @@ final class CM170HIDMonitor: ObservableObject {
         return commandTag
     }
 
-    private func send(
-        _ transaction: CM170HIDTransaction,
-        to device: IOHIDDevice,
-        recoveryCommand: [UInt8]? = nil
+    private func sendRecoveryAndDrain(
+        _ command: [UInt8],
+        on device: IOHIDDevice,
+        generation: Int,
+        completion: @escaping () -> Void
     ) {
-        var steps: [ReportStep] = []
-        if let recoveryCommand {
-            do {
-                steps.append(ReportStep(
+        do {
+            let steps = [
+                ReportStep(
                     type: kIOHIDReportTypeFeature,
-                    bytes: try CM170HIDFraming.writeCommandFeaturePayload(commandLength: recoveryCommand.count),
+                    bytes: try CM170HIDFraming.writeCommandFeaturePayload(commandLength: command.count),
                     stage: "Preparing logger recovery command"
-                ))
-                steps.append(ReportStep(
+                ),
+                ReportStep(
                     type: kIOHIDReportTypeOutput,
-                    bytes: try CM170HIDFraming.outputCommandPayload(recoveryCommand),
+                    bytes: try CM170HIDFraming.outputCommandPayload(command),
                     stage: "Closing interrupted logger download mode"
-                ))
-            } catch {
-                failTransaction(error.localizedDescription)
-                return
+                )
+            ]
+            sendReportStep(steps, at: 0, to: device, generation: generation) { [weak self] in
+                guard let self, self.transactionGeneration == generation else { return }
+                self.drainCompletion = completion
+                self.drainWaitTimer?.invalidate()
+                self.drainWaitTimer = self.scheduleTimer(withTimeInterval: 0.3, repeats: false) { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self, self.transactionGeneration == generation else { return }
+                        self.beginBridgeDrain(on: device, generation: generation)
+                    }
+                }
+            }
+        } catch {
+            failTransaction(error.localizedDescription)
+        }
+    }
+
+    private func beginBridgeDrain(on device: IOHIDDevice, generation: Int) {
+        guard transactionGeneration == generation, case .draining? = transactionKind else { return }
+        drainPollingStarted = true
+        drainPollOutstanding = false
+        drainQuietPolls = 0
+        drainPollCount = 0
+        requestBridgeDrainPoll(on: device, generation: generation)
+    }
+
+    private func requestBridgeDrainPoll(on device: IOHIDDevice, generation: Int) {
+        guard transactionGeneration == generation, case .draining? = transactionKind else { return }
+        guard drainPollCount < 32 else {
+            failTransaction("The USB bridge did not become quiet after 32 drain polls. Recent reports: \(hidDiagnostics)")
+            return
+        }
+        drainPollCount += 1
+        drainPollGeneration &+= 1
+        let pollGeneration = drainPollGeneration
+        drainPollOutstanding = true
+        do {
+            let readStep = ReportStep(
+                type: kIOHIDReportTypeFeature,
+                bytes: try CM170HIDFraming.readDataFeaturePayload(
+                    logicalPayloadLength: CM170Protocol.inputChunkPayloadLength
+                ),
+                stage: "Draining stale USB bridge data (poll \(drainPollCount))"
+            )
+            sendReportStep([readStep], at: 0, to: device, generation: generation) { [weak self] in
+                guard let self,
+                      self.transactionGeneration == generation,
+                      self.drainPollGeneration == pollGeneration,
+                      self.drainPollOutstanding else { return }
+                self.drainWaitTimer?.invalidate()
+                self.drainWaitTimer = self.scheduleTimer(withTimeInterval: 0.15, repeats: false) { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self,
+                              self.transactionGeneration == generation,
+                              self.drainPollGeneration == pollGeneration,
+                              self.drainPollOutstanding else { return }
+                        self.completeBridgeDrainPoll(hasPayload: false, on: device, generation: generation)
+                    }
+                }
+            }
+        } catch {
+            failTransaction(error.localizedDescription)
+        }
+    }
+
+    private func completeBridgeDrainPoll(hasPayload: Bool, on device: IOHIDDevice, generation: Int) {
+        guard transactionGeneration == generation, case .draining? = transactionKind else { return }
+        drainWaitTimer?.invalidate()
+        drainWaitTimer = nil
+        drainPollGeneration &+= 1
+        drainPollOutstanding = false
+        if hasPayload {
+            drainQuietPolls = 0
+        } else {
+            drainQuietPolls += 1
+        }
+        if drainQuietPolls >= 3 {
+            drainPollingStarted = false
+            let completion = drainCompletion
+            drainCompletion = nil
+            transactionKind = .identification
+            transactionTimeout?.invalidate()
+            let activeGeneration = transactionGeneration
+            transactionTimeout = scheduleTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.transactionGeneration == activeGeneration, self.transactionKind != nil else { return }
+                    self.failTransaction("Timed out while submitting K/hello HID reports. Last stage: \(self.lastTransportStage).")
+                }
+            }
+            completion?()
+            return
+        }
+        drainWaitTimer = scheduleTimer(withTimeInterval: 0.02, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.transactionGeneration == generation else { return }
+                self.requestBridgeDrainPoll(on: device, generation: generation)
             }
         }
-        steps.append(contentsOf: [
+    }
+
+    private func send(
+        _ transaction: CM170HIDTransaction,
+        to device: IOHIDDevice
+    ) {
+        var steps: [ReportStep] = [
+
             ReportStep(
                 type: kIOHIDReportTypeFeature,
                 bytes: transaction.writeCommandFeaturePayload,
@@ -496,19 +625,17 @@ final class CM170HIDMonitor: ObservableObject {
         _ steps: [ReportStep],
         at index: Int,
         to device: IOHIDDevice,
-        generation: Int
+        generation: Int,
+        onComplete: (() -> Void)? = nil
     ) {
         guard transactionGeneration == generation, transactionKind != nil else { return }
         guard index < steps.count else {
-            lastTransportStage = "HID request sent · waiting for complete STX…ETX frame"
-            // The response timer must not include the three sequential IOKit
-            // report submissions. Each submission already has its own 1-second
-            // IOKit timeout; starting the response timer before those writes
-            // can expire before the read request has even been issued.
-            // The Holtek bridge can deliver the final ETX continuation well
-            // after the 31-byte data packet. Keep one bounded deadline across
-            // both reads instead of discarding a valid late terminator.
-            armResponseTimeout(8.0)
+            if let onComplete {
+                onComplete()
+            } else {
+                lastTransportStage = "HID request sent · waiting for complete STX…ETX frame"
+                armResponseTimeout(8.0)
+            }
             return
         }
 
@@ -523,15 +650,18 @@ final class CM170HIDMonitor: ObservableObject {
                     )
                     return
                 }
-                self.sendReportStep(steps, at: index + 1, to: device, generation: generation)
+                self.sendReportStep(
+                    steps,
+                    at: index + 1,
+                    to: device,
+                    generation: generation,
+                    onComplete: onComplete
+                )
             }
         }
         let retainedRequest = Unmanaged.passRetained(request)
 
         transportQueue.async { [weak self] in
-            // Apple documents that the callback variant may still block while
-            // the report is being issued. This queue isolates that wait from
-            // SwiftUI and the main run loop.
             let result = IOHIDDeviceSetReportWithCallback(
                 device,
                 step.type,
@@ -549,8 +679,6 @@ final class CM170HIDMonitor: ObservableObject {
                 retainedRequest.toOpaque()
             )
 
-            // On an immediate submission error, no completion callback is
-            // pending, so release the retained callback context here.
             guard result == kIOReturnSuccess else {
                 _ = retainedRequest.takeRetainedValue()
                 Task { @MainActor in
@@ -581,7 +709,13 @@ final class CM170HIDMonitor: ObservableObject {
         responseBuffer.removeAll(keepingCapacity: true)
         responseDeadline = nil
         transactionTimeout?.invalidate()
-        transactionTimeout = scheduleTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
+        let submissionTimeout: TimeInterval
+        if case .draining = kind {
+            submissionTimeout = 12.0
+        } else {
+            submissionTimeout = 6.0
+        }
+        transactionTimeout = scheduleTimer(withTimeInterval: submissionTimeout, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.transactionGeneration == generation, self.transactionKind != nil else { return }
                 self.failTransaction("Timed out while submitting HID reports. Last stage: \(self.lastTransportStage).")
@@ -600,6 +734,8 @@ final class CM170HIDMonitor: ObservableObject {
                 guard let self, self.transactionGeneration == generation else { return }
                 let phase: String
                 switch self.transactionKind {
+                case .draining:
+                    phase = "USB bridge drain"
                 case .identification:
                     phase = "K/hello"
                 case .live(let sequence):
@@ -638,6 +774,7 @@ final class CM170HIDMonitor: ObservableObject {
         let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
         let phase: String
         switch transactionKind {
+        case .draining: phase = "DRAIN"
         case .identification: phase = "HELLO"
         case .live(let sequence): phase = String(format: "LIVE 0x%02X", sequence)
         case nil: phase = "IDLE"
@@ -653,6 +790,24 @@ final class CM170HIDMonitor: ObservableObject {
         }
         guard reportType == kIOHIDReportTypeInput, reportID == CM170HIDFraming.reportID else {
             lastTransportError = "Ignored unexpected HID report type \(reportType.rawValue), ID \(reportID). Expected input report ID 0."
+            return
+        }
+        if case .draining? = transactionKind {
+            guard drainPollingStarted, let device = activeDevice else { return }
+            let hasPayload = !bytes.isEmpty && Int(bytes[0]) > 0
+            if drainPollOutstanding {
+                completeBridgeDrainPoll(hasPayload: hasPayload, on: device, generation: transactionGeneration)
+            } else if hasPayload {
+                drainQuietPolls = 0
+                drainWaitTimer?.invalidate()
+                let generation = transactionGeneration
+                drainWaitTimer = scheduleTimer(withTimeInterval: 0.02, repeats: false) { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self, self.transactionGeneration == generation else { return }
+                        self.requestBridgeDrainPoll(on: device, generation: generation)
+                    }
+                }
+            }
             return
         }
         guard transactionKind != nil else {
@@ -689,6 +844,8 @@ final class CM170HIDMonitor: ObservableObject {
             lastResponse = frame.map { String(format: "%02X", $0) }.joined(separator: " ")
 
             switch kind {
+            case .draining:
+                failTransaction("Unexpected framed data while clearing the USB bridge buffer.")
             case .identification:
                 try session.acceptIdentificationResponse(frame)
                 isIdentified = true
@@ -722,6 +879,11 @@ final class CM170HIDMonitor: ObservableObject {
     private func failTransaction(_ message: String) {
         transactionTimeout?.invalidate()
         transactionTimeout = nil
+        drainWaitTimer?.invalidate()
+        drainWaitTimer = nil
+        drainCompletion = nil
+        drainPollingStarted = false
+        drainPollOutstanding = false
         responseDeadline = nil
         pollTimer?.invalidate()
         pollTimer = nil
@@ -743,6 +905,7 @@ final class CM170HIDMonitor: ObservableObject {
         discoveryTimer?.invalidate()
         pollTimer?.invalidate()
         transactionTimeout?.invalidate()
+        drainWaitTimer?.invalidate()
         if let manager {
             IOHIDManagerUnscheduleFromRunLoop(
                 manager,
