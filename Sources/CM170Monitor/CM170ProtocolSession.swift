@@ -25,7 +25,7 @@ struct CM170ProtocolSession {
             throw CM170SessionError.invalidState(expected: "ready for identification", actual: state)
         }
         return try Self.makeTransaction(
-            command: CM170Protocol.identificationCommand(tag: tag),
+            command: CM170Protocol.identificationCommand(tag: 0),
             responseLength: CM170Protocol.identificationResponseLength
         )
     }
