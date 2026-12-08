@@ -110,7 +110,7 @@ enum CM170ProtocolError: Error, Equatable, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidLength(let expected, let actual):
-            return "Expected a \(expected)-byte STX…ETX frame; received \(actual) bytes."
+            return "Expected a \(expected)-byte protocol response; received \(actual) bytes."
         case .invalidIdentificationMarkers:
             return "The K/status reply did not contain the expected 0x04/0x05 envelope."
         case .invalidIdentificationSignature:
