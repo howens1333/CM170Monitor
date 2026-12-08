@@ -163,7 +163,7 @@ final class CM170HIDMonitor: ObservableObject {
             deviceAccessRequirement = "Not detected"
             deviceMatchStatus = "No matching callback yet"
             deviceDescriptorSummary = "Not detected"
-            status = "CM-170 not detected"
+            status = "Target meter bridge not detected"
             return
         }
 
@@ -217,7 +217,7 @@ final class CM170HIDMonitor: ObservableObject {
             beginInputMonitoring(with: device)
             session.deviceConnected()
             lastTransportError = nil
-            status = "USB connected · ready to identify"
+            status = "Holtek USB bridge connected · ready to check protocol"
         }
     }
 
@@ -357,7 +357,7 @@ final class CM170HIDMonitor: ObservableObject {
             return
         }
         guard session.state == .readyForIdentification else {
-            status = "Meter is not ready for identification"
+            status = "Meter protocol check is not ready"
             return
         }
 
@@ -425,13 +425,13 @@ final class CM170HIDMonitor: ObservableObject {
             return
         }
         guard isConnected, isIdentified, session.state == .identified else {
-            status = "Identify the meter before starting live monitoring"
+            status = "Complete the meter protocol check before live monitoring"
             return
         }
         guard !isMonitoring else { return }
 
         isMonitoring = true
-        status = "Polling CM-170 live measurements"
+        status = "Polling live meter measurements"
         pollTimer?.invalidate()
         pollTimer = scheduleTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.beginLivePoll() }
@@ -460,8 +460,8 @@ final class CM170HIDMonitor: ObservableObject {
         isMonitoring = false
         if isConnected {
             status = isIdentified
-                ? "CM-170 identified · monitoring stopped"
-                : "USB connected · ready to identify"
+                ? "Meter protocol accepted · monitoring stopped"
+                : "Holtek USB bridge connected · ready to check protocol"
         }
     }
 
