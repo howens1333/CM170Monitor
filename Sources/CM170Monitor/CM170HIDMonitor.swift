@@ -32,7 +32,6 @@ final class CM170HIDMonitor: ObservableObject {
     private var activeDevice: IOHIDDevice?
     private var session = CM170ProtocolSession()
     private var responseBuffer: [UInt8] = []
-    private var nextSequence: UInt8 = 0
     private var transactionKind: TransactionKind?
     private var transactionGeneration = 0
     // IOKit report writes can block while the device accepts a report.
@@ -396,7 +395,9 @@ final class CM170HIDMonitor: ObservableObject {
               session.state == .identified,
               isTransactionIdle else { return }
 
-        let sequence = nextSequence
+        // The published HTUSB example for VID/PID 04D9:E000 polls with byte 5 = 0.
+        // Keep that reserved byte fixed until a real capture proves it is a counter.
+        let sequence: UInt8 = 0
         do {
             let transaction = try session.livePollTransaction(sequence: sequence)
             try session.livePollRequestWasSent(sequence: sequence)
@@ -665,7 +666,6 @@ final class CM170HIDMonitor: ObservableObject {
                 // silently starts a repeating sequence of HID writes.
             case .live(let sequence):
                 let payload = try session.acceptLivePayload(response)
-                nextSequence = sequence &+ 1
                 lastResponse = "Live payload: " + payload.map { String(format: "%02X", $0) }.joined(separator: " ")
                 status = "CM-170 live data received · SPL decoding pending"
             case nil:
