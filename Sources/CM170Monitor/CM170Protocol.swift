@@ -7,8 +7,8 @@ enum CM170Protocol {
     static let logicalResponseLength = frameLength
     static let inputChunkPayloadLength = 31
 
-    static func identificationCommand(tag: UInt8) -> [UInt8] {
-        [0x02, 0x4B, 0x00, 0x00, 0x00, tag, 0x03] // K: status/hello
+    static func identificationCommand() -> [UInt8] {
+        [0x02, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x03] // K: fixed zero-tag status/hello
     }
     static func endDownloadCommand(tag: UInt8) -> [UInt8] {
         [0x02, 0x71, 0x00, 0x00, 0x00, tag, 0x03] // q: leave logger download mode
