@@ -20,9 +20,9 @@ The app uses Apple's native IOKit HID APIs to monitor the CM-170's USB HID ident
 
 USB protocol work is still under validation. The observed HID input packet is 32 bytes total: a one-byte payload-count prefix (`0x1F`) followed by a 31-byte logical device payload. The HTUSB example calls `HTUSB_ReadData(32, buffer)`; the macOS implementation now requests that same 32-byte transfer size while the parser separately validates the 31-byte logical payload.
 
-**Active USB communication is currently disabled in this development build** after repeated IOKit Feature-report timeouts coincided with system input-device freezes. The app can still show passive USB enumeration information, but it does not send meter commands. When communication is eventually re-enabled, report writes will run on a dedicated serial transport queue and use IOKit's completion-callback API with a 500 ms timeout. Apple documents that this API can still block while issuing the report, so moving it off the UI thread protects the app's interface but does not guarantee that a faulty device or USB hub cannot disrupt the bus.
+**Active USB communication is enabled for manual testing in this build.** The first action sends the 7-byte `02 50 00 00 00 00 03` initialization command recovered from the SE323 call path, then requests a 32-byte HTUSB read. Report writes run on a dedicated serial transport queue with a 1,000 ms timeout. No command is sent automatically on plug-in, and live polling remains a separate manual action. The app stops the transaction on the first IOKit error or response timeout.
 
-SPL field offsets, scaling, and status-bit mapping have not been verified against the meter LCD. The experimental decoder and its synthetic-value tests have been removed so no unverified byte offsets can be mistaken for a working measurement decoder. Raw USB payloads are not treated as SPL measurements and are not saved as readings. Demo readings are simulated and must not be treated as measurements.
+SPL field offsets, scaling, and status-bit mapping have not yet been verified against the meter LCD. The app reports the raw live response but does not save it as a dB reading until the decoder is validated. Demo readings are simulated and must not be treated as measurements.
 
 ## Scheduling and installation
 
