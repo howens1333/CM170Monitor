@@ -22,8 +22,8 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-echo "==> Running protocol tests"
-swift test
+echo "==> Running isolated protocol tests"
+bash "$ROOT_DIR/Scripts/test-protocol-core.sh"
 
 echo "==> Building release executable"
 swift build -c release
