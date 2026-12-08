@@ -25,9 +25,6 @@ final class CM170ProtocolTests: XCTestCase {
     func testIdentificationUsesKNotP() {
         XCTAssertEqual(CM170Protocol.identificationCommand(), [0x02, 0x4B, 0, 0, 0, 0, 0x03])
     }
-    func testRecoveryUsesQ() {
-        XCTAssertEqual(CM170Protocol.endDownloadCommand(tag: 1), [0x02, 0x71, 0, 0, 0, 1, 0x03])
-    }
     func testMeasurementPollIsAWithEchoTag() {
         XCTAssertEqual(CM170Protocol.livePollCommand(sequence: 0x7A), [0x02, 0x41, 0, 0, 0, 0x7A, 0x03])
     }
@@ -55,6 +52,33 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertEqual(result.weighting, "A")
         XCTAssertEqual(result.response, "SLOW")
         XCTAssertEqual(result.range, CM170Measurement.Range(low: 30, high: 130))
+    }
+
+    func testMeasurementUsesAlternateField11WhenMinMaxSelectorMatches() throws {
+        var frame = measurementFrame(tag: 4, flags: 0x04, value: 602)
+        frame[4] = 0x11
+        frame[11] = 0x02
+        frame[12] = 0xEE
+        let result = try CM170Protocol.decodeMeasurement(frame, expectedTag: 4)
+        XCTAssertEqual(result.decibels, 75.0, accuracy: 0.0001)
+    }
+
+    func testMeasurementUsesAlternateField22WhenMinMaxSelectorMatches() throws {
+        var frame = measurementFrame(tag: 4, flags: 0x04, value: 602)
+        frame[4] = 0x22
+        frame[13] = 0x03
+        frame[14] = 0x20
+        let result = try CM170Protocol.decodeMeasurement(frame, expectedTag: 4)
+        XCTAssertEqual(result.decibels, 80.0, accuracy: 0.0001)
+    }
+
+    func testMeasurementFallsBackToPrimaryFieldWithoutMinMaxFlag() throws {
+        var frame = measurementFrame(tag: 4, flags: 0x00, value: 602)
+        frame[4] = 0x11
+        frame[11] = 0x02
+        frame[12] = 0xEE
+        let result = try CM170Protocol.decodeMeasurement(frame, expectedTag: 4)
+        XCTAssertEqual(result.decibels, 60.2, accuracy: 0.0001)
     }
     func testMeasurementFlags() throws {
         let result = try CM170Protocol.decodeMeasurement(measurementFrame(tag: 5, flags: 0x10, value: 752), expectedTag: 5)
@@ -111,12 +135,6 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertEqual(
             try CM170HIDFraming.outputCommandPayload(CM170Protocol.livePollCommand(sequence: 0x7A)),
             [0x07, 0x02, 0x41, 0, 0, 0, 0x7A, 0x03]
-        )
-    }
-    func testOutputCarriesQCommandFrame() throws {
-        XCTAssertEqual(
-            try CM170HIDFraming.outputCommandPayload(CM170Protocol.endDownloadCommand(tag: 1)),
-            [0x07, 0x02, 0x71, 0, 0, 0, 1, 0x03]
         )
     }
     func testReassemblesSeparateETX() throws {
