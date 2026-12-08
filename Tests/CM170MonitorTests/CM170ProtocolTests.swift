@@ -23,7 +23,7 @@ final class CM170ProtocolTests: XCTestCase {
          tag, 0x03]
     }
     func testIdentificationUsesKNotP() {
-        XCTAssertEqual(CM170Protocol.identificationCommand(tag: 0), [0x02, 0x4B, 0, 0, 0, 0, 0x03])
+        XCTAssertEqual(CM170Protocol.identificationCommand(), [0x02, 0x4B, 0, 0, 0, 0, 0x03])
     }
     func testRecoveryUsesQ() {
         XCTAssertEqual(CM170Protocol.endDownloadCommand(tag: 1), [0x02, 0x71, 0, 0, 0, 1, 0x03])
@@ -124,7 +124,7 @@ final class CM170ProtocolTests: XCTestCase {
         var state = CM170ProtocolSession()
         state.deviceConnected()
         XCTAssertThrowsError(try state.livePollTransaction(sequence: 1))
-        _ = try state.identificationTransaction(tag: 2)
+        _ = try state.identificationTransaction()
         try state.identificationRequestWasSent()
         try state.acceptIdentificationResponse(helloFrame())
         XCTAssertEqual(state.state, .identified)
@@ -132,7 +132,7 @@ final class CM170ProtocolTests: XCTestCase {
     func testSessionReturnsDecodedMeasurement() throws {
         var state = CM170ProtocolSession()
         state.deviceConnected()
-        _ = try state.identificationTransaction(tag: 1)
+        _ = try state.identificationTransaction()
         try state.identificationRequestWasSent()
         try state.acceptIdentificationResponse(helloFrame())
         try state.livePollRequestWasSent(sequence: 7)
