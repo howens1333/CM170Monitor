@@ -19,8 +19,8 @@ final class CM170HIDMonitor: ObservableObject {
     @Published private(set) var deviceDescriptorSummary = "Not detected"
     @Published private(set) var reportDescriptorDetails = "Not retrieved"
     @Published private(set) var lastTransportStage = "No HID transaction sent"
-    let communicationPaused = true
-    let communicationPauseReason = "Active USB requests are disabled after repeated IOKit feature-report timeouts."
+    let communicationPaused = false
+    let communicationPauseReason = "Active USB communication is enabled for a manually initiated, single identification transaction."
     private var inputCallbackCount = 0
     private var recentHIDReports: [String] = []
 
@@ -312,7 +312,7 @@ final class CM170HIDMonitor: ObservableObject {
             // Arm the response state before writing; an unusually fast device
             // response must never arrive while the transaction is still "idle".
             try session.identificationRequestWasSent()
-            beginTransaction(.identification, timeout: 3.0)
+            beginTransaction(.identification, timeout: 1.0)
             status = "Sending identification request…"
             lastTransportError = nil
             send(transaction, to: device)
@@ -400,7 +400,7 @@ final class CM170HIDMonitor: ObservableObject {
         do {
             let transaction = try session.livePollTransaction(sequence: sequence)
             try session.livePollRequestWasSent(sequence: sequence)
-            beginTransaction(.live(sequence: sequence), timeout: 3.0)
+            beginTransaction(.live(sequence: sequence), timeout: 1.0)
             send(transaction, to: device)
         } catch {
             failTransaction(error.localizedDescription)
@@ -501,7 +501,7 @@ final class CM170HIDMonitor: ObservableObject {
                 CFIndex(CM170HIDFraming.reportID),
                 request.buffer,
                 request.length,
-                0.5,
+                1.0,
                 { context, result, _, _, _, _, _ in
                     guard let context else { return }
                     let completedRequest = Unmanaged<ReportWriteRequest>
