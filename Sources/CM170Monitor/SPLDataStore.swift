@@ -451,6 +451,7 @@ enum XLSXReport {
             xml += inlineCell("B\(row)", timeFormatter.string(from: reading.date))
             xml += numberCell("C\(row)", reading.decibels, style: 2)
             xml += inlineCell("D\(row)", reading.operatorName ?? "Not recorded")
+            xml += inlineCell("E\(row)", reading.weighting)
             if index < metrics.count {
                 xml += inlineCell("F\(row)", metrics[index].0)
                 xml += inlineCell("G\(row)", metrics[index].1)
@@ -465,7 +466,7 @@ enum XLSXReport {
           <sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
           <cols><col min="1" max="1" width="13" customWidth="1"/><col min="2" max="2" width="17" customWidth="1"/><col min="3" max="3" width="12" customWidth="1"/><col min="4" max="4" width="22" customWidth="1"/><col min="5" max="5" width="12" customWidth="1"/><col min="6" max="6" width="22" customWidth="1"/><col min="7" max="7" width="22" customWidth="1"/></cols>
           <sheetData>\(rows.joined())</sheetData>
-          <autoFilter ref="A1:D\(readings.count + 1)"/>
+          <autoFilter ref="A1:E\(readings.count + 1)"/>
         </worksheet>
         """
 
