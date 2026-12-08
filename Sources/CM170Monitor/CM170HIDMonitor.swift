@@ -185,8 +185,8 @@ final class CM170HIDMonitor: ObservableObject {
         isConnected = true
         deviceDescriptorSummary = describeDevice(device)
         deviceMatchStatus = result == kIOReturnSuccess
-            ? "Device open succeeded (IOKit 0)"
-            : "Device open failed (IOKit \(result))"
+            ? "Matching callback returned IOKit success (0)"
+            : "Matching callback returned IOKit error \(result)"
 
         guard result == kIOReturnSuccess else {
             if let currentDevice = self.activeDevice,
@@ -195,8 +195,8 @@ final class CM170HIDMonitor: ObservableObject {
             }
             isIdentified = false
             isMonitoring = false
-            lastTransportError = "IOHIDDeviceOpen failed (IOKit error \(result))."
-            status = "CM-170 enumerated but could not be opened"
+            lastTransportError = "Device matching callback returned IOKit error \(result)."
+            status = "CM-170 matching callback reported an error"
             return
         }
 
@@ -260,7 +260,7 @@ final class CM170HIDMonitor: ObservableObject {
         let maxInput = number("MaxInputReportSize")
         let maxOutput = number("MaxOutputReportSize")
         let maxFeature = number("MaxFeatureReportSize")
-        deviceDescriptorSummary = "USB/HID \(transport) · VID/PID \(vendorID)/\(productID) · interface \(interfaceNumber) · location \(locationID) · usage \(usagePage)/\(usage) · reports in/out/feature \(maxInput)/\(maxOutput)/\(maxFeature) · manufacturer \(manufacturer) · product \(product) · serial \(serial)"
+        let summary = "USB/HID \(transport) · VID/PID \(vendorID)/\(productID) · interface \(interfaceNumber) · location \(locationID) · usage \(usagePage)/\(usage) · reports in/out/feature \(maxInput)/\(maxOutput)/\(maxFeature) · manufacturer \(manufacturer) · product \(product) · serial \(serial)"
         if let requiresTCC = IOHIDDeviceGetProperty(
             device,
             "RequiresTCCAuthorization" as CFString
@@ -279,7 +279,7 @@ final class CM170HIDMonitor: ObservableObject {
             reportDescriptorDetails = "Report descriptor unavailable from IOKit"
         }
 
-        return "Usage page \(usagePage) · usage \(usage) · max input/output/feature reports \(maxInput)/\(maxOutput)/\(maxFeature) bytes"
+        return summary
     }
 
     /// Sends the known SE323 K identification request. This is deliberately
