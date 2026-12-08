@@ -28,8 +28,12 @@ enum CM170Protocol {
         guard bytes.count == frameLength else {
             throw CM170ProtocolError.invalidLength(expected: frameLength, actual: bytes.count)
         }
-        guard bytes.first == 0x02, bytes.last == 0x03 else {
+        // K/status is a distinct SE323 response, not an A measurement frame.
+        guard bytes.first == 0x04, bytes.last == 0x05 else {
             throw CM170ProtocolError.invalidIdentificationMarkers
+        }
+        guard bytes[23] == 0x33, bytes[24] == 0x32, bytes[25] == 0x33 else {
+            throw CM170ProtocolError.invalidIdentificationSignature
         }
     }
 
