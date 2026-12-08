@@ -38,6 +38,15 @@ struct MenuContentView: View {
             .textSelection(.enabled)
             .lineLimit(6)
 
+        if hardware.inputMonitoringPermission != "Granted" {
+            Button {
+                hardware.requestInputMonitoringPermission()
+            } label: {
+                Label("Request Input Monitoring Access…", systemImage: "lock.shield")
+            }
+            .help("Optional macOS permission check. This does not send USB commands to the CM-170.")
+        }
+
         Button {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(hardware.copyableDiagnostics, forType: .string)
