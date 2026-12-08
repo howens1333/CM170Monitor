@@ -44,7 +44,7 @@ final class CM170ProtocolTests: XCTestCase {
         bytes[31] = 0x03
         XCTAssertThrowsError(try CM170Protocol.validateIdentificationResponse(bytes))
     }
-    func testHelloRejectsWrongModelSignature() {
+    func testHelloRejectsWrongIdentificationSignature() {
         var bytes = helloFrame()
         bytes[25] = 0x34
         XCTAssertThrowsError(try CM170Protocol.validateIdentificationResponse(bytes))
