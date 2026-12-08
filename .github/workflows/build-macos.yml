@@ -15,9 +15,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  protocol-tests:
+    name: Test protocol core (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Swift
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.2.1"
+
+      - name: Run protocol tests
+        run: bash Scripts/test-protocol-core.sh
+
   build:
-    name: Test and build CM170 Monitor
-    # macos-latest is the Apple Silicon arm64 runner image.
+    name: Build macOS app (Apple Silicon)
+    needs: protocol-tests
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -31,7 +47,7 @@ jobs:
           swift --version
           uname -m
 
-      - name: Test, build, and package app
+      - name: Build and package app
         run: bash Scripts/build-macos-app.sh
 
       - name: Upload app
