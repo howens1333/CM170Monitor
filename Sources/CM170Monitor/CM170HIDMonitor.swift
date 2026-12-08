@@ -35,6 +35,12 @@ final class CM170HIDMonitor: ObservableObject {
     private var nextSequence: UInt8 = 0
     private var transactionKind: TransactionKind?
     private var transactionGeneration = 0
+    // IOKit report writes can block while the device accepts a report.
+    // Keep that wait off the menu-bar app's main thread.
+    private let transportQueue = DispatchQueue(
+        label: "com.howens1333.cm170monitor.hid-transport",
+        qos: .utility
+    )
 
     private enum TransactionKind {
         case identification
@@ -482,31 +488,39 @@ final class CM170HIDMonitor: ObservableObject {
         }
         let retainedRequest = Unmanaged.passRetained(request)
 
-        let result = IOHIDDeviceSetReportWithCallback(
-            device,
-            step.type,
-            CFIndex(CM170HIDFraming.reportID),
-            request.buffer,
-            request.length,
-            0.5,
-            { context, result, _, _, _, _, _ in
-                guard let context else { return }
-                let completedRequest = Unmanaged<ReportWriteRequest>
-                    .fromOpaque(context)
-                    .takeRetainedValue()
-                completedRequest.completion(result)
-            },
-            retainedRequest.toOpaque()
-        )
-
-        // On an immediate submission error, no completion callback is pending,
-        // so release the retained callback context here.
-        guard result == kIOReturnSuccess else {
-            _ = retainedRequest.takeRetainedValue()
-            failTransaction(
-                "Could not submit HID report stage ‘\(step.stage)’ (IOKit error \(result))."
+        transportQueue.async { [weak self] in
+            // Apple documents that the callback variant may still block while
+            // the report is being issued. This queue isolates that wait from
+            // SwiftUI and the main run loop.
+            let result = IOHIDDeviceSetReportWithCallback(
+                device,
+                step.type,
+                CFIndex(CM170HIDFraming.reportID),
+                request.buffer,
+                request.length,
+                0.5,
+                { context, result, _, _, _, _, _ in
+                    guard let context else { return }
+                    let completedRequest = Unmanaged<ReportWriteRequest>
+                        .fromOpaque(context)
+                        .takeRetainedValue()
+                    completedRequest.completion(result)
+                },
+                retainedRequest.toOpaque()
             )
-            return
+
+            // On an immediate submission error, no completion callback is
+            // pending, so release the retained callback context here.
+            guard result == kIOReturnSuccess else {
+                _ = retainedRequest.takeRetainedValue()
+                Task { @MainActor in
+                    guard let self, self.transactionGeneration == generation else { return }
+                    self.failTransaction(
+                        "Could not submit HID report stage ‘\(step.stage)’ (IOKit error \(result))."
+                    )
+                }
+                return
+            }
         }
     }
 
