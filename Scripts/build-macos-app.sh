@@ -10,7 +10,7 @@ BUILD_NUMBER="${GITHUB_RUN_NUMBER:-1}"
 
 cd "$ROOT_DIR"
 
-for tool in swift codesign ditto plutil; do
+for tool in swift codesign ditto plutil lipo; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     echo "Missing required macOS build tool: $tool" >&2
     exit 1
