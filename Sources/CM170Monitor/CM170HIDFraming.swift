@@ -49,6 +49,16 @@ enum CM170HIDFraming {
         expectedLength: Int
     ) throws -> Bool {
         guard !report.isEmpty else { return false }
+
+        // Some Holtek bridge firmware emits the final ETX as a one-byte
+        // input report (03) instead of a normal length-prefixed packet
+        // (01 03 ...). Only accept that raw terminator when exactly one
+        // byte remains in the expected frame; otherwise 03 is ambiguous.
+        if report == [0x03], accumulated.count == expectedLength - 1 {
+            accumulated.append(0x03)
+            return true
+        }
+
         let count = Int(report[0])
         guard count <= report.count - 1 else {
             throw CM170HIDFramingError.invalidPacketCount(declared: count, available: report.count - 1)
