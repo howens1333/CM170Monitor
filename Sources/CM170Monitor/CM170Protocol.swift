@@ -48,7 +48,6 @@ enum CM170ProtocolError: Error, Equatable, LocalizedError {
     case invalidLength(expected: Int, actual: Int)
     case invalidIdentificationMarkers
     case invalidLiveMarkers
-    case sequenceMismatch(expected: UInt8, received: UInt8)
 
     var errorDescription: String? {
         switch self {
@@ -58,8 +57,6 @@ enum CM170ProtocolError: Error, Equatable, LocalizedError {
             return "The identification response markers were invalid."
         case .invalidLiveMarkers:
             return "The live-reading response markers were invalid."
-        case .sequenceMismatch(let expected, let received):
-            return String(format: "Live response sequence mismatch (expected 0x%02X, received 0x%02X).", expected, received)
         }
     }
 }
