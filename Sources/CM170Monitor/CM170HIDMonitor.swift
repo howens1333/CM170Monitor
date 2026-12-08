@@ -365,7 +365,7 @@ final class CM170HIDMonitor: ObservableObject {
         guard !isMonitoring else { return }
 
         isMonitoring = true
-        status = "CM-170 live monitoring started · SPL decoding pending"
+        status = "Polling CM-170 live measurements"
         pollTimer?.invalidate()
         pollTimer = scheduleTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.beginLivePoll() }
@@ -598,17 +598,22 @@ final class CM170HIDMonitor: ObservableObject {
         _ transaction: CM170HIDTransaction,
         to device: IOHIDDevice
     ) {
-        var steps: [ReportStep] = [
-
+        let commandLabel: String
+        if case .live = transactionKind {
+            commandLabel = "A/measurement"
+        } else {
+            commandLabel = "K/hello"
+        }
+        let steps: [ReportStep] = [
             ReportStep(
                 type: kIOHIDReportTypeFeature,
                 bytes: transaction.writeCommandFeaturePayload,
-                stage: "Preparing K/hello command"
+                stage: "Preparing \(commandLabel) command"
             ),
             ReportStep(
                 type: kIOHIDReportTypeOutput,
                 bytes: transaction.outputCommandPayload,
-                stage: "Sending K/hello command"
+                stage: "Sending \(commandLabel) command"
             ),
             ReportStep(
                 type: kIOHIDReportTypeFeature,
