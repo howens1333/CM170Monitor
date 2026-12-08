@@ -22,6 +22,11 @@ final class CM170HIDMonitor: ObservableObject {
     let communicationPaused = false
     let communicationPauseReason = "Active USB communication is enabled; the first transaction is a single, manually initiated K identification."
     private var inputCallbackCount = 0
+    private static let logTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        return formatter
+    }()
     private var recentHIDReports: [String] = []
 
     private weak var store: SPLDataStore?
@@ -302,7 +307,7 @@ final class CM170HIDMonitor: ObservableObject {
 
     /// Sends the known SE323 K identification request. This is deliberately
     /// user-triggered; merely plugging in the meter never transmits a command.
-    func identifyMeter() {
+    func identifyMeter(withRecovery: Bool = false) {
         guard !communicationPaused else {
             status = communicationPauseReason
             lastTransportError = "No USB reports were sent. Active communication is locked pending protocol and hardware review."
@@ -317,8 +322,17 @@ final class CM170HIDMonitor: ObservableObject {
             return
         }
 
+        if withRecovery {
+            do {
+                try startRecoveryIdentification(on: device)
+            } catch {
+                failTransaction(error.localizedDescription)
+            }
+            return
+        }
+
         do {
-            // First hardware contact is deliberately minimal: exactly the SE323
+            // Default first contact is deliberately minimal: exactly the SE323
             // K identification transaction, with no recovery write and no drain loop.
             let helloTag = nextCommandTag()
             let transaction = try session.identificationTransaction(tag: helloTag)
@@ -329,6 +343,40 @@ final class CM170HIDMonitor: ObservableObject {
             send(transaction, to: device)
         } catch {
             failTransaction(error.localizedDescription)
+        }
+    }
+
+    /// Deliberate, user-chosen recovery: sends `q` (leave logger download mode),
+    /// drains stale bridge data, then sends the K identification transaction.
+    private func startRecoveryIdentification(on device: IOHIDDevice) throws {
+        let recoveryTag = nextCommandTag()
+        let helloTag = nextCommandTag()
+        let transaction = try session.identificationTransaction(tag: helloTag)
+        beginTransaction(.draining)
+        status = "Recovering USB bridge · clearing pending data…"
+        lastTransportError = nil
+        sendRecoveryAndDrain(
+            CM170Protocol.endDownloadCommand(tag: recoveryTag),
+            on: device,
+            generation: transactionGeneration
+        ) { [weak self] in
+            guard let self else { return }
+            do {
+                try self.session.identificationRequestWasSent()
+                self.transactionKind = .identification
+                self.transactionTimeout?.invalidate()
+                let generation = self.transactionGeneration
+                self.transactionTimeout = self.scheduleTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
+                    Task { @MainActor in
+                        guard let self, self.transactionGeneration == generation, self.transactionKind != nil else { return }
+                        self.failTransaction("Timed out while submitting K/hello HID reports. Last stage: \(self.lastTransportStage).")
+                    }
+                }
+                self.status = "USB buffer cleared · identifying CM-170…"
+                self.send(transaction, to: device)
+            } catch {
+                self.failTransaction(error.localizedDescription)
+            }
         }
     }
 
@@ -787,9 +835,9 @@ final class CM170HIDMonitor: ObservableObject {
         case .live(let sequence): phase = String(format: "LIVE 0x%02X", sequence)
         case nil: phase = "IDLE"
         }
-        let reportLine = "Input #\(inputCallbackCount) [\(phase)] · IOKit \(result) · type \(reportType.rawValue) · ID \(reportID) · \(bytes.count) bytes · \(hex.isEmpty ? "no payload" : hex)"
+        let reportLine = "\(Self.logTimeFormatter.string(from: Date())) Input #\(inputCallbackCount) [\(phase)] · IOKit \(result) · type \(reportType.rawValue) · ID \(reportID) · \(bytes.count) bytes · \(hex.isEmpty ? "no payload" : hex)"
         recentHIDReports.append(reportLine)
-        if recentHIDReports.count > 6 { recentHIDReports.removeFirst(recentHIDReports.count - 6) }
+        if recentHIDReports.count > 60 { recentHIDReports.removeFirst(recentHIDReports.count - 60) }
         hidDiagnostics = recentHIDReports.joined(separator: "\n")
 
         guard result == kIOReturnSuccess else {
