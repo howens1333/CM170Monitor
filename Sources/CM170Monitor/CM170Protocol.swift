@@ -23,7 +23,7 @@ enum CM170Protocol {
         guard bytes.count == identificationResponseLength else {
             throw CM170ProtocolError.invalidLength(expected: identificationResponseLength, actual: bytes.count)
         }
-        // The CM-170's observed reply to the SE323 identification request is
+        // The CM-170's observed reply to the SE323 0x50 initialization request is
         // a 31-byte payload beginning with 0x02. The earlier "323" ASCII check
         // was inferred from a single different capture and is not a documented
         // identifier; do not reject a valid-length command response on that basis.
