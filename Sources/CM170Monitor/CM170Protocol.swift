@@ -10,7 +10,6 @@ enum CM170Protocol {
     // The live capture shows a separate one-byte 0x03 acknowledgement and
     // then a 31-byte data payload beginning with 0x02.
     static let logicalResponseLength = 31
-    private static let experimentalDecodedResponseLength = 32
 
     static let identificationCommand: [UInt8] = [
         0x02, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x03
@@ -43,6 +42,7 @@ enum CM170Protocol {
             throw CM170ProtocolError.invalidLiveMarkers
         }
     }
+}
 
 enum CM170ProtocolError: Error, Equatable, LocalizedError {
     case invalidLength(expected: Int, actual: Int)
