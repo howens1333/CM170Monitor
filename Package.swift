@@ -11,6 +11,11 @@ let package = Package(
         .executableTarget(
             name: "CM170Monitor",
             path: "Sources/CM170Monitor"
+        ),
+        .testTarget(
+            name: "CM170MonitorTests",
+            dependencies: ["CM170Monitor"],
+            path: "Tests/CM170MonitorTests"
         )
     ]
 )

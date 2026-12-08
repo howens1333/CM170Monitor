@@ -76,6 +76,26 @@ final class SPLDataStore: ObservableObject {
 
     var dataFolderURL: URL { rootFolder }
 
+    /// Receives a decoded physical-meter sample. Live values update the menu
+    /// even while idle; they are persisted only during an active non-demo session.
+    func receiveMeterReading(_ decibels: Double, weighting: String, response: String, source: String) {
+        guard decibels.isFinite, (0...200).contains(decibels), !demoMode else { return }
+        let reading = SPLReading(
+            decibels: decibels,
+            weighting: weighting,
+            response: response,
+            source: source,
+            operatorName: activeOperatorName
+        )
+        latestReading = reading
+        if isRecording {
+            append(reading)
+            status = "Recording live CM-170 readings"
+        } else {
+            status = "Live CM-170 reading · not recording"
+        }
+    }
+
     func startRecording(isScheduled: Bool = false) {
         guard !isRecording else { return }
         isRecording = true
@@ -212,7 +232,7 @@ final class SPLDataStore: ObservableObject {
         panel.nameFieldStringValue = "Booth-SPL-Raw-\(Self.dayKey(Date())).csv"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let formatter = ISO8601DateFormatter()
-        var rows = ["Date,Timestamp,dBA,Weighting,Response,Source,Operator"]
+        var rows = ["Date,Timestamp,Level_dB,Weighting,Response,Source,Operator"]
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyy-MM-dd"
         let timeFormatter = DateFormatter()
@@ -305,8 +325,8 @@ final class SPLDataStore: ObservableObject {
         let now = Date()
         defer { lastScheduleCheck = now }
         guard scheduleEnabled else { return }
-        let components = calendar.dateComponents([.weekday, .hour, .minute], from: now)
-        guard components.weekday == 1, let hour = components.hour, let minute = components.minute else { return }
+        let components = calendar.dateComponents([.weekday], from: now)
+        guard components.weekday == 1 else { return }
 
         let start = Self.todayAt(hour: 7, minute: 0, calendar: calendar)
         let end = Self.todayAt(hour: 12, minute: 15, calendar: calendar)
@@ -403,13 +423,13 @@ enum XLSXReport {
         let average = values.reduce(0, +) / Double(values.count)
         let duration = (readings.last!.date.timeIntervalSince(readings.first!.date))
         let metrics: [(String, String)] = [
-            ("Average", String(format: "%.2f dBA", average)),
-            ("Highest", String(format: "%.2f dBA", high)),
-            ("Lowest", String(format: "%.2f dBA", low)),
+            ("Average", String(format: "%.2f dB", average)),
+            ("Highest", String(format: "%.2f dB", high)),
+            ("Lowest", String(format: "%.2f dB", low)),
             ("Range", String(format: "%.2f dB", high - low)),
-            ("L10", String(format: "%.2f dBA", percentile(values, 0.90))),
-            ("L50", String(format: "%.2f dBA", percentile(values, 0.50))),
-            ("L90", String(format: "%.2f dBA", percentile(values, 0.10))),
+            ("L10", String(format: "%.2f dB", percentile(values, 0.90))),
+            ("L50", String(format: "%.2f dB", percentile(values, 0.50))),
+            ("L90", String(format: "%.2f dB", percentile(values, 0.10))),
             ("Duration", formatDuration(duration)),
             ("Total samples", "\(readings.count)"),
             ("Operator", Set(readings.compactMap(\.operatorName)).sorted().joined(separator: ", ").isEmpty ? "Not recorded" : Set(readings.compactMap(\.operatorName)).sorted().joined(separator: ", ")),
@@ -423,7 +443,7 @@ enum XLSXReport {
         timeFormatter.dateFormat = "h:mm:ss a"
 
         var rows: [String] = []
-        rows.append("<row r=\"1\">\(inlineCell("A1", "Date", style: 1))\(inlineCell("B1", "Timestamp", style: 1))\(inlineCell("C1", "dBA", style: 1))\(inlineCell("D1", "Operator", style: 1))\(inlineCell("F1", "Key Metrics", style: 1))\(inlineCell("G1", "Value", style: 1))</row>")
+        rows.append("<row r=\"1\">\(inlineCell("A1", "Date", style: 1))\(inlineCell("B1", "Timestamp", style: 1))\(inlineCell("C1", "Level (dB)", style: 1))\(inlineCell("D1", "Operator", style: 1))\(inlineCell("E1", "Weighting", style: 1))\(inlineCell("F1", "Key Metrics", style: 1))\(inlineCell("G1", "Value", style: 1))</row>")
         for (index, reading) in readings.enumerated() {
             let row = index + 2
             var xml = "<row r=\"\(row)\">"
@@ -431,6 +451,7 @@ enum XLSXReport {
             xml += inlineCell("B\(row)", timeFormatter.string(from: reading.date))
             xml += numberCell("C\(row)", reading.decibels, style: 2)
             xml += inlineCell("D\(row)", reading.operatorName ?? "Not recorded")
+            xml += inlineCell("E\(row)", reading.weighting)
             if index < metrics.count {
                 xml += inlineCell("F\(row)", metrics[index].0)
                 xml += inlineCell("G\(row)", metrics[index].1)
@@ -443,9 +464,9 @@ enum XLSXReport {
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
           <sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>
-          <cols><col min="1" max="1" width="13" customWidth="1"/><col min="2" max="2" width="17" customWidth="1"/><col min="3" max="3" width="12" customWidth="1"/><col min="4" max="4" width="22" customWidth="1"/><col min="5" max="5" width="3" customWidth="1"/><col min="6" max="6" width="22" customWidth="1"/><col min="7" max="7" width="22" customWidth="1"/></cols>
+          <cols><col min="1" max="1" width="13" customWidth="1"/><col min="2" max="2" width="17" customWidth="1"/><col min="3" max="3" width="12" customWidth="1"/><col min="4" max="4" width="22" customWidth="1"/><col min="5" max="5" width="12" customWidth="1"/><col min="6" max="6" width="22" customWidth="1"/><col min="7" max="7" width="22" customWidth="1"/></cols>
           <sheetData>\(rows.joined())</sheetData>
-          <autoFilter ref="A1:D\(readings.count + 1)"/>
+          <autoFilter ref="A1:E\(readings.count + 1)"/>
         </worksheet>
         """
 

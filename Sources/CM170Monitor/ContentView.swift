@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct MenuContentView: View {
@@ -17,11 +18,13 @@ struct MenuContentView: View {
 
         Label {
             Text(hardware.status)
+                .lineLimit(3)
+                .textSelection(.enabled)
         } icon: {
             Image(systemName: hardware.isConnected ? "cable.connector" : "cable.connector.slash")
                 .foregroundStyle(hardware.isConnected ? .green : .secondary)
         }
-        .help("USB HID connection and identification handshake status.")
+        .help("Holtek USB bridge detection and meter-protocol handshake status.")
 
         Text(hardware.lastResponse)
             .font(.system(.caption2, design: .monospaced))
@@ -29,8 +32,61 @@ struct MenuContentView: View {
             .textSelection(.enabled)
             .lineLimit(2)
 
+        Text(hardware.hidDiagnostics)
+            .font(.system(.caption2, design: .monospaced))
+            .foregroundStyle(.secondary)
+            .textSelection(.enabled)
+            .lineLimit(6)
+
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(hardware.copyableDiagnostics, forType: .string)
+        } label: {
+            Label("Copy Diagnostics", systemImage: "doc.on.doc")
+        }
+        .help("Copy the current status, error, last response, and recent raw USB reports.")
+
+        if hardware.isConnected {
+            if hardware.isMonitoring {
+                Button {
+                    hardware.stopLiveMonitoring()
+                } label: {
+                    Label("Stop Live Monitoring", systemImage: "pause.circle")
+                }
+            } else if hardware.communicationPaused {
+                Label("USB communication paused", systemImage: "pause.circle")
+                    .foregroundStyle(.secondary)
+                    .help(hardware.communicationPauseReason)
+            } else if hardware.isIdentified {
+                Button {
+                    hardware.startLiveMonitoring()
+                } label: {
+                    Label("Start Live Monitoring", systemImage: "waveform.path")
+                }
+            } else {
+                Button {
+                    hardware.identifyMeter()
+                } label: {
+                    Label("Identify Meter", systemImage: "checkmark.seal")
+                }
+                Button {
+                    hardware.identifyMeter(withRecovery: true)
+                } label: {
+                    Label("Recover & Identify (sends q first)", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .help("Use only if plain Identify gets no reply. Sends q to leave logger-download mode, drains stale data, then sends K.")
+            }
+        }
+
         Text(store.status)
             .disabled(true)
+
+        if let transportError = hardware.lastTransportError {
+            Text("USB: \(transportError)")
+                .font(.caption2)
+                .foregroundStyle(.red)
+                .textSelection(.enabled)
+        }
 
         if let reading = store.latestReading {
             Text("\(String(format: "%.1f", reading.decibels)) dB\(reading.weighting) · \(reading.date.formatted(date: .omitted, time: .shortened))")
