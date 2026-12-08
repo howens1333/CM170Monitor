@@ -346,7 +346,7 @@ final class CM170HIDMonitor: ObservableObject {
 
     /// Sends the known SE323 K identification request. This is deliberately
     /// user-triggered; merely plugging in the meter never transmits a command.
-    func identifyMeter(withRecovery: Bool = false) {
+    func identifyMeter() {
         guard !communicationPaused else {
             status = communicationPauseReason
             lastTransportError = "No USB reports were sent. Active communication is locked pending protocol and hardware review."
@@ -358,15 +358,6 @@ final class CM170HIDMonitor: ObservableObject {
         }
         guard session.state == .readyForIdentification else {
             status = "Meter protocol check is not ready"
-            return
-        }
-
-        if withRecovery {
-            do {
-                try startRecoveryIdentification(on: device)
-            } catch {
-                failTransaction(error.localizedDescription)
-            }
             return
         }
 
