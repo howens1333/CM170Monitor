@@ -10,9 +10,6 @@ enum CM170Protocol {
     static func identificationCommand() -> [UInt8] {
         [0x02, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x03] // K: fixed zero-tag status/hello
     }
-    static func endDownloadCommand(tag: UInt8) -> [UInt8] {
-        [0x02, 0x71, 0x00, 0x00, 0x00, tag, 0x03] // q: leave logger download mode
-    }
     static func livePollCommand(sequence: UInt8) -> [UInt8] {
         [0x02, 0x41, 0x00, 0x00, 0x00, sequence, 0x03] // A: current measurement
     }
@@ -55,7 +52,15 @@ enum CM170Protocol {
     static func decodeMeasurement(_ bytes: [UInt8], expectedTag: UInt8) throws -> CM170Measurement {
         try validateLivePayload(bytes, expectedTag: expectedTag)
         let flags = bytes[1]
-        let rawLevel = (UInt16(bytes[5]) << 8) | UInt16(bytes[6])
+        let valueOffset: Int
+        if (flags & 0x04) != 0 && bytes[4] == 0x11 {
+            valueOffset = 11
+        } else if (flags & 0x04) != 0 && bytes[4] == 0x22 {
+            valueOffset = 13
+        } else {
+            valueOffset = 5
+        }
+        let rawLevel = (UInt16(bytes[valueOffset]) << 8) | UInt16(bytes[valueOffset + 1])
         let decibels = Double(rawLevel) / 10.0
         guard decibels <= 160 else {
             throw CM170ProtocolError.implausibleReading(decibels)
