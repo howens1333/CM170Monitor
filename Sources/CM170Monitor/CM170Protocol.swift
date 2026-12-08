@@ -12,7 +12,7 @@ enum CM170Protocol {
     static let logicalResponseLength = 31
 
     static let identificationCommand: [UInt8] = [
-        0x02, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x03
+        0x02, 0x50, 0x00, 0x00, 0x00, 0x00, 0x03
     ]
 
     static func livePollCommand(sequence: UInt8) -> [UInt8] {
