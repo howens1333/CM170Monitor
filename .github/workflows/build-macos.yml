@@ -1,6 +1,8 @@
 name: Build macOS app
 
 on:
+  push:
+    branches: [main, feature/live-hid-protocol]
   pull_request:
     branches: [main]
   workflow_dispatch:
