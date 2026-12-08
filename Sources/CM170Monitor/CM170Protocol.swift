@@ -23,7 +23,7 @@ enum CM170Protocol {
         return next
     }
 
-    /// K/hello reply contents are opaque; verify only the frame envelope.
+    /// K/status payload is otherwise opaque; verify the SE323 envelope and signature fragment.
     static func validateIdentificationResponse(_ bytes: [UInt8]) throws {
         guard bytes.count == frameLength else {
             throw CM170ProtocolError.invalidLength(expected: frameLength, actual: bytes.count)
@@ -109,7 +109,7 @@ enum CM170ProtocolError: Error, Equatable, LocalizedError {
             return "Expected a \(expected)-byte STX…ETX frame; received \(actual) bytes."
         case .invalidIdentificationMarkers:
             return "The K/status reply did not contain the expected 0x04/0x05 envelope."
-        case .invalidModelSignature:
+        case .invalidIdentificationSignature:
             return "The K/status reply did not contain the expected SE323 identification signature fragment (323)."
         case .invalidLiveMarkers:
             return "The A/measurement reply did not contain the expected STX/ETX markers."
