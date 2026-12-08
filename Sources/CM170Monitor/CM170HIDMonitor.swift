@@ -378,6 +378,12 @@ final class CM170HIDMonitor: ObservableObject {
         pollTimer = nil
         transactionTimeout?.invalidate()
         transactionTimeout = nil
+        drainWaitTimer?.invalidate()
+        drainWaitTimer = nil
+        drainCompletion = nil
+        drainPollingStarted = false
+        drainPollOutstanding = false
+        drainPollGeneration &+= 1
         responseDeadline = nil
         transactionGeneration &+= 1
         transactionKind = nil
