@@ -9,7 +9,7 @@ final class CM170HIDMonitor: ObservableObject {
     @Published private(set) var isConnected = false
     @Published private(set) var isIdentified = false
     @Published private(set) var isMonitoring = false
-    @Published private(set) var productName = "CM-170"
+    @Published private(set) var productName = "Unknown Holtek HID device"
     @Published private(set) var lastResponse = "No protocol response yet"
     @Published private(set) var lastTransportError: String?
     @Published private(set) var hidDiagnostics = "No HID input callbacks observed"
@@ -159,7 +159,7 @@ final class CM170HIDMonitor: ObservableObject {
             }
             isConnected = false
             isIdentified = false
-            productName = "CM-170"
+            productName = "Not detected"
             deviceAccessRequirement = "Not detected"
             deviceMatchStatus = "No matching callback yet"
             deviceDescriptorSummary = "Not detected"
@@ -172,7 +172,7 @@ final class CM170HIDMonitor: ObservableObject {
             kIOHIDProductKey as CFString
         ) as? String
 
-        productName = name.flatMap { $0.isEmpty ? nil : $0 } ?? "CM-170"
+        productName = name.flatMap { $0.isEmpty ? nil : $0 } ?? "Unknown Holtek HID device"
         isConnected = true
         deviceDescriptorSummary = describeDevice(device)
         if activeDevice == nil {
@@ -273,7 +273,7 @@ final class CM170HIDMonitor: ObservableObject {
         IOHIDDeviceScheduleWithRunLoop(
             device,
             CFRunLoopGetMain(),
-            CFRunLoopMode.defaultMode.rawValue
+            CFRunLoopMode.commonModes.rawValue
         )
     }
 
@@ -284,7 +284,7 @@ final class CM170HIDMonitor: ObservableObject {
             IOHIDDeviceUnscheduleFromRunLoop(
                 device,
                 CFRunLoopGetMain(),
-                CFRunLoopMode.defaultMode.rawValue
+                CFRunLoopMode.commonModes.rawValue
             )
         }
         if let buffer = inputReportBuffer {
@@ -378,7 +378,7 @@ final class CM170HIDMonitor: ObservableObject {
             try session.identificationRequestWasSent()
             beginTransaction(.identification) // arms a finite submission timeout
             lastTransportError = nil
-            status = "Identifying CM-170…"
+            status = "Checking meter protocol…"
             send(transaction, to: device)
         } catch {
             failTransaction(error.localizedDescription)
@@ -411,7 +411,7 @@ final class CM170HIDMonitor: ObservableObject {
                         self.failTransaction("Timed out while submitting K/hello HID reports. Last stage: \(self.lastTransportStage).")
                     }
                 }
-                self.status = "USB buffer cleared · identifying CM-170…"
+                self.status = "USB buffer cleared · checking meter protocol…"
                 self.send(transaction, to: device)
             } catch {
                 self.failTransaction(error.localizedDescription)
@@ -948,7 +948,7 @@ final class CM170HIDMonitor: ObservableObject {
                 try session.acceptIdentificationResponse(frame)
                 isIdentified = true
                 isMonitoring = false
-                status = "CM-170 K/hello accepted · ready for live readings"
+                status = "Meter protocol handshake accepted · ready for live readings"
             case .live:
                 let measurement = try session.acceptLivePayload(frame)
                 store?.receiveMeterReading(
