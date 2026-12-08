@@ -20,12 +20,12 @@ struct CM170ProtocolSession {
     mutating func deviceConnected() { state = .readyForIdentification }
     mutating func deviceDisconnected() { state = .disconnected }
 
-    func identificationTransaction(tag: UInt8) throws -> CM170HIDTransaction {
+    func identificationTransaction() throws -> CM170HIDTransaction {
         guard state == .readyForIdentification else {
             throw CM170SessionError.invalidState(expected: "ready for identification", actual: state)
         }
         return try Self.makeTransaction(
-            command: CM170Protocol.identificationCommand(tag: 0),
+            command: CM170Protocol.identificationCommand(),
             responseLength: CM170Protocol.identificationResponseLength
         )
     }
