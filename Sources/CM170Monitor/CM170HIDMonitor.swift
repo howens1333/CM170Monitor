@@ -293,7 +293,7 @@ final class CM170HIDMonitor: ObservableObject {
             beginTransaction(.identification, timeout: 3.0)
             status = "Sending identification request…"
             lastTransportError = nil
-            try send(transaction, to: device)
+            send(transaction, to: device)
         } catch {
             failTransaction(error.localizedDescription)
         }
@@ -358,55 +358,118 @@ final class CM170HIDMonitor: ObservableObject {
             let transaction = try session.livePollTransaction(sequence: sequence)
             try session.livePollRequestWasSent(sequence: sequence)
             beginTransaction(.live(sequence: sequence), timeout: 3.0)
-            try send(transaction, to: device)
+            send(transaction, to: device)
         } catch {
             failTransaction(error.localizedDescription)
         }
     }
 
-    private func send(_ transaction: CM170HIDTransaction, to device: IOHIDDevice) throws {
-        // The manager callback is armed before this ordered three-report sequence.
-        // macOS receives report ID 0 separately because the device has no report IDs.
-        lastTransportStage = "Writing command feature report"
-        try setReport(
-            device,
-            type: kIOHIDReportTypeFeature,
-            bytes: transaction.writeCommandFeaturePayload
-        )
-        lastTransportStage = "Writing command output report"
-        try setReport(
-            device,
-            type: kIOHIDReportTypeOutput,
-            bytes: transaction.outputCommandPayload
-        )
-        lastTransportStage = "Requesting input data feature report"
-        try setReport(
-            device,
-            type: kIOHIDReportTypeFeature,
-            bytes: transaction.readDataFeaturePayload
-        )
-        lastTransportStage = "All three HID reports accepted by IOKit"
+    private struct ReportStep {
+        let type: IOHIDReportType
+        let bytes: [UInt8]
+        let stage: String
     }
 
-    private func setReport(
-        _ device: IOHIDDevice,
-        type: IOHIDReportType,
-        bytes: [UInt8]
-    ) throws {
-        let result = bytes.withUnsafeBufferPointer { buffer -> IOReturn in
-            guard let baseAddress = buffer.baseAddress else {
-                return kIOReturnBadArgument
+    /// Owns a stable report buffer until IOKit calls the completion callback.
+    private final class ReportWriteRequest {
+        let buffer: UnsafeMutablePointer<UInt8>
+        let length: CFIndex
+        let completion: (IOReturn) -> Void
+
+        init(bytes: [UInt8], completion: @escaping (IOReturn) -> Void) {
+            precondition(!bytes.isEmpty)
+            length = CFIndex(bytes.count)
+            self.completion = completion
+            buffer = .allocate(capacity: bytes.count)
+            bytes.withUnsafeBufferPointer { source in
+                buffer.initialize(from: source.baseAddress!, count: source.count)
             }
-            return IOHIDDeviceSetReport(
-                device,
-                type,
-                CFIndex(CM170HIDFraming.reportID),
-                baseAddress,
-                CFIndex(buffer.count)
-            )
         }
+
+        deinit {
+            buffer.deinitialize(count: Int(length))
+            buffer.deallocate()
+        }
+    }
+
+    private func send(_ transaction: CM170HIDTransaction, to device: IOHIDDevice) {
+        // The manager callback is armed before this ordered three-report sequence.
+        // Report ID 0 is supplied as a separate IOKit argument.
+        let steps = [
+            ReportStep(
+                type: kIOHIDReportTypeFeature,
+                bytes: transaction.writeCommandFeaturePayload,
+                stage: "Writing command feature report"
+            ),
+            ReportStep(
+                type: kIOHIDReportTypeOutput,
+                bytes: transaction.outputCommandPayload,
+                stage: "Writing command output report"
+            ),
+            ReportStep(
+                type: kIOHIDReportTypeFeature,
+                bytes: transaction.readDataFeaturePayload,
+                stage: "Requesting input data feature report"
+            )
+        ]
+        sendReportStep(steps, at: 0, to: device, generation: transactionGeneration)
+    }
+
+    /// Sends one report at a time. The next stage starts only after IOKit
+    /// completes the previous stage, and every request has a finite timeout.
+    private func sendReportStep(
+        _ steps: [ReportStep],
+        at index: Int,
+        to device: IOHIDDevice,
+        generation: Int
+    ) {
+        guard transactionGeneration == generation, transactionKind != nil else { return }
+        guard index < steps.count else {
+            lastTransportStage = "All three HID reports completed successfully"
+            return
+        }
+
+        let step = steps[index]
+        lastTransportStage = step.stage
+        let request = ReportWriteRequest(bytes: step.bytes) { [weak self] result in
+            Task { @MainActor in
+                guard let self, self.transactionGeneration == generation else { return }
+                guard result == kIOReturnSuccess else {
+                    self.failTransaction(
+                        "HID report stage ‘\\(step.stage)’ failed (IOKit error \\(result))."
+                    )
+                    return
+                }
+                self.sendReportStep(steps, at: index + 1, to: device, generation: generation)
+            }
+        }
+        let retainedRequest = Unmanaged.passRetained(request)
+
+        let result = IOHIDDeviceSetReportWithCallback(
+            device,
+            step.type,
+            CFIndex(CM170HIDFraming.reportID),
+            request.buffer,
+            request.length,
+            0.5,
+            { context, result, _, _, _, _, _ in
+                guard let context else { return }
+                let completedRequest = Unmanaged<ReportWriteRequest>
+                    .fromOpaque(context)
+                    .takeRetainedValue()
+                completedRequest.completion(result)
+            },
+            retainedRequest.toOpaque()
+        )
+
+        // The callback is delivered only when IOKit accepted the async request.
+        // On an immediate submission error, release our retained context here.
         guard result == kIOReturnSuccess else {
-            throw CM170TransportError.reportWriteFailed(type: type, code: result)
+            _ = retainedRequest.takeRetainedValue()
+            failTransaction(
+                "Could not submit HID report stage ‘\\(step.stage)’ (IOKit error \\(result))."
+            )
+            return
         }
     }
 
@@ -574,13 +637,3 @@ final class CM170HIDMonitor: ObservableObject {
     }
 }
 
-private enum CM170TransportError: Error, LocalizedError {
-    case reportWriteFailed(type: IOHIDReportType, code: IOReturn)
-
-    var errorDescription: String? {
-        switch self {
-        case .reportWriteFailed(let type, let code):
-            return "Could not send HID report type \(type) (IOKit error \(code))."
-        }
-    }
-}
