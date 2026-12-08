@@ -24,7 +24,7 @@ struct MenuContentView: View {
             Image(systemName: hardware.isConnected ? "cable.connector" : "cable.connector.slash")
                 .foregroundStyle(hardware.isConnected ? .green : .secondary)
         }
-        .help("USB HID connection and CM-170 K/hello protocol status.")
+        .help("Holtek USB bridge detection and meter-protocol handshake status.")
 
         Text(hardware.lastResponse)
             .font(.system(.caption2, design: .monospaced))
