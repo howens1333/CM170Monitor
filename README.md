@@ -18,11 +18,13 @@ A lightweight macOS menu bar utility for collecting Galaxy Audio CM-170 sound-le
 
 The app uses Apple's native IOKit HID APIs to monitor the CM-170's USB HID identity (VID `0x04D9`, PID `0xE000`). It reports whether the matching device is present and reconnects automatically when it appears or disappears.
 
-USB protocol work is still under validation. The observed HID input packet is 32 bytes total: a one-byte payload-count prefix (`0x1F`) followed by a 31-byte logical device payload. The HTUSB example calls `HTUSB_ReadData(32, buffer)`; the macOS implementation now requests that same 32-byte transfer size while the parser separately validates the 31-byte logical payload.
+The USB layer is a Holtek HID-to-serial bridge. The meter protocol uses framed commands: **K** (`0x4B`) for the status/hello exchange, followed by **A** (`0x41`) to poll measurements. **P** (`0x50`) is a data-logger download command, not an identification command; **q** (`0x71`) exits an interrupted download session.
 
-**Active USB communication is enabled for manual testing in this build.** The first action sends the 7-byte `02 50 00 00 00 00 03` initialization command recovered from the SE323 call path, then requests a 32-byte HTUSB read. Report writes run on a dedicated serial transport queue with a 1,000 ms timeout. No command is sent automatically on plug-in, and live polling remains a separate manual action. The app stops the transaction on the first IOKit error or response timeout.
+Each meter response is a 32-byte `02 … 03` frame. The bridge can return the first 31 serial bytes and the final `03` ETX in a second input report. The app reassembles both chunks. HTUSB command writes use `43 01 NN 00 00 00 00 00`, with command length in byte 2.
 
-SPL field offsets, scaling, and status-bit mapping have not yet been verified against the meter LCD. The app reports the raw live response but does not save it as a dB reading until the decoder is validated. Demo readings are simulated and must not be treated as measurements.
+The candidate measurement decoder follows the published R8080/HTUSB frame map for this same Holtek VID/PID: bytes 5–6 are a big-endian reading in tenths of a decibel; byte 1 carries A/C, FAST/SLOW, UNDER/OVER and recording flags; byte 3 identifies the selected range. Each measurement reply's tag is checked before a value reaches the recording store. **The R8080 protocol is not yet confirmed on the Galaxy CM-170 itself. Compare the app reading against the meter LCD before treating it as a verified measurement; do not use it for occupational, regulatory or compliance decisions until validated.**
+
+On Identify, the app sends `q` to close any interrupted logger download left by prior testing, then sends the `K` hello command. Live `A` polling remains a separate user action at the meter's approximately 0.5-second update rate. HID writes are serialized on a background queue with bounded timeouts; plugging in the meter does not transmit commands automatically.
 
 ## Scheduling and installation
 

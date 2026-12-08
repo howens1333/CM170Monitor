@@ -1,62 +1,121 @@
 import Foundation
 
-/// Application-level CM-170 protocol definitions.
-///
-/// These are logical command payloads and response parsers, not HID report
-/// buffers. IOKit report-ID and physical packet framing belong in the transport
-/// layer and must not be inferred from these byte arrays.
+/// CM-170 serial protocol carried inside the Holtek HID bridge.
 enum CM170Protocol {
-    static let identificationResponseLength = 31
-    // The live capture shows a separate one-byte 0x03 acknowledgement and
-    // then a 31-byte data payload beginning with 0x02.
-    static let logicalResponseLength = 31
+    static let frameLength = 32
+    static let identificationResponseLength = frameLength
+    static let logicalResponseLength = frameLength
+    static let inputChunkPayloadLength = 31
 
-    static let identificationCommand: [UInt8] = [
-        0x02, 0x50, 0x00, 0x00, 0x00, 0x00, 0x03
-    ]
-
+    static func identificationCommand(tag: UInt8) -> [UInt8] {
+        [0x02, 0x4B, 0x00, 0x00, 0x00, tag, 0x03] // K: status/hello
+    }
+    static func endDownloadCommand(tag: UInt8) -> [UInt8] {
+        [0x02, 0x71, 0x00, 0x00, 0x00, tag, 0x03] // q: leave logger download mode
+    }
     static func livePollCommand(sequence: UInt8) -> [UInt8] {
-        [0x02, 0x41, 0x00, 0x00, 0x00, sequence, 0x03]
+        [0x02, 0x41, 0x00, 0x00, 0x00, sequence, 0x03] // A: current measurement
     }
 
+    static func nextTag(after current: UInt8) -> UInt8 {
+        var next = current &+ 1
+        if next == 0x03 { next &+= 1 } // reserve 0x03 for ETX
+        return next
+    }
+
+    /// K/hello reply contents are opaque; verify only the frame envelope.
     static func validateIdentificationResponse(_ bytes: [UInt8]) throws {
-        guard bytes.count == identificationResponseLength else {
-            throw CM170ProtocolError.invalidLength(expected: identificationResponseLength, actual: bytes.count)
+        guard bytes.count == frameLength else {
+            throw CM170ProtocolError.invalidLength(expected: frameLength, actual: bytes.count)
         }
-        // The CM-170's observed reply to the SE323 0x50 initialization request is
-        // a 31-byte payload beginning with 0x02. The earlier "323" ASCII check
-        // was inferred from a single different capture and is not a documented
-        // identifier; do not reject a valid-length command response on that basis.
-        guard bytes[0] == 0x02 else {
+        guard bytes.first == 0x02, bytes.last == 0x03 else {
             throw CM170ProtocolError.invalidIdentificationMarkers
         }
     }
 
-    /// Validate only the live packet structure established by the hardware
-    /// capture. SPL field offsets and scaling are intentionally not inferred.
-    static func validateLivePayload(_ bytes: [UInt8]) throws {
-        guard bytes.count == logicalResponseLength else {
-            throw CM170ProtocolError.invalidLength(expected: logicalResponseLength, actual: bytes.count)
+    static func validateLivePayload(_ bytes: [UInt8], expectedTag: UInt8) throws {
+        guard bytes.count == frameLength else {
+            throw CM170ProtocolError.invalidLength(expected: frameLength, actual: bytes.count)
         }
-        guard bytes.first == 0x02 else {
+        guard bytes.first == 0x02, bytes.last == 0x03 else {
             throw CM170ProtocolError.invalidLiveMarkers
         }
+        guard bytes[30] == expectedTag else {
+            throw CM170ProtocolError.invalidTag(expected: expectedTag, actual: bytes[30])
+        }
+        guard bytes[2] == 0x00, CM170Measurement.ranges[bytes[3]] != nil else {
+            throw CM170ProtocolError.invalidMeasurementFrame
+        }
     }
+
+    static func decodeMeasurement(_ bytes: [UInt8], expectedTag: UInt8) throws -> CM170Measurement {
+        try validateLivePayload(bytes, expectedTag: expectedTag)
+        let flags = bytes[1]
+        let rawLevel = (UInt16(bytes[5]) << 8) | UInt16(bytes[6])
+        let decibels = Double(rawLevel) / 10.0
+        guard decibels <= 160 else {
+            throw CM170ProtocolError.implausibleReading(decibels)
+        }
+        guard let range = CM170Measurement.ranges[bytes[3]] else {
+            throw CM170ProtocolError.invalidMeasurementFrame
+        }
+        return CM170Measurement(
+            decibels: decibels,
+            weighting: (flags & 0x08) != 0 ? "A" : "C",
+            response: (flags & 0x10) != 0 ? "FAST" : "SLOW",
+            range: range,
+            under: (flags & 0x40) != 0,
+            over: (flags & 0x80) != 0,
+            recording: (flags & 0x01) != 0,
+            minMaxMode: (flags & 0x04) != 0
+        )
+    }
+}
+
+struct CM170Measurement: Equatable {
+    struct Range: Equatable {
+        let low: Int
+        let high: Int
+    }
+    let decibels: Double
+    let weighting: String
+    let response: String
+    let range: Range
+    let under: Bool
+    let over: Bool
+    let recording: Bool
+    let minMaxMode: Bool
+
+    static let ranges: [UInt8: Range] = [
+        0x11: Range(low: 30, high: 90),
+        0x22: Range(low: 50, high: 110),
+        0x44: Range(low: 70, high: 130),
+        0x88: Range(low: 30, high: 130)
+    ]
 }
 
 enum CM170ProtocolError: Error, Equatable, LocalizedError {
     case invalidLength(expected: Int, actual: Int)
     case invalidIdentificationMarkers
     case invalidLiveMarkers
+    case invalidTag(expected: UInt8, actual: UInt8)
+    case invalidMeasurementFrame
+    case implausibleReading(Double)
 
     var errorDescription: String? {
         switch self {
         case .invalidLength(let expected, let actual):
-            return "Expected a \(expected)-byte logical response; received \(actual) bytes."
+            return "Expected a \(expected)-byte STX…ETX frame; received \(actual) bytes."
         case .invalidIdentificationMarkers:
-            return "The identification response markers were invalid."
+            return "The K/hello reply did not contain the expected STX/ETX markers."
         case .invalidLiveMarkers:
-            return "The live-reading response markers were invalid."
+            return "The A/measurement reply did not contain the expected STX/ETX markers."
+        case .invalidTag(let expected, let actual):
+            return String(format: "Reply tag mismatch: expected 0x%02X, received 0x%02X.", expected, actual)
+        case .invalidMeasurementFrame:
+            return "The measurement frame contained an unknown range or invalid fixed marker."
+        case .implausibleReading(let value):
+            return String(format: "Decoded level %.1f dB is outside a plausible meter range.", value)
         }
     }
 }

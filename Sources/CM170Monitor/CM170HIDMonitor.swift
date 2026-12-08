@@ -32,6 +32,8 @@ final class CM170HIDMonitor: ObservableObject {
     private var activeDevice: IOHIDDevice?
     private var session = CM170ProtocolSession()
     private var responseBuffer: [UInt8] = []
+    private var commandTag: UInt8 = 0
+    private var responseDeadline: Date?
     private var transactionKind: TransactionKind?
     private var transactionGeneration = 0
     // IOKit report writes can block while the device accepts a report.
@@ -307,14 +309,16 @@ final class CM170HIDMonitor: ObservableObject {
         }
 
         do {
-            let transaction = try session.identificationTransaction()
-            // Arm the response state before writing; an unusually fast device
-            // response must never arrive while the transaction is still "idle".
+            // q closes a logger download left by earlier P/0x50 test attempts.
+            // K is the meter hello/status command; A is the measurement poll command.
+            let recoveryTag = nextCommandTag()
+            let helloTag = nextCommandTag()
+            let transaction = try session.identificationTransaction(tag: helloTag)
             try session.identificationRequestWasSent()
             beginTransaction(.identification)
-            status = "Sending identification request…"
+            status = "Closing prior logger session · identifying CM-170…"
             lastTransportError = nil
-            send(transaction, to: device)
+            send(transaction, to: device, recoveryCommand: CM170Protocol.endDownloadCommand(tag: recoveryTag))
         } catch {
             failTransaction(error.localizedDescription)
         }
@@ -334,7 +338,7 @@ final class CM170HIDMonitor: ObservableObject {
         isMonitoring = true
         status = "CM-170 live monitoring started · SPL decoding pending"
         pollTimer?.invalidate()
-        pollTimer = scheduleTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+        pollTimer = scheduleTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.beginLivePoll() }
         }
         beginLivePoll()
@@ -345,6 +349,7 @@ final class CM170HIDMonitor: ObservableObject {
         pollTimer = nil
         transactionTimeout?.invalidate()
         transactionTimeout = nil
+        responseDeadline = nil
         transactionGeneration &+= 1
         transactionKind = nil
         responseBuffer.removeAll()
@@ -395,9 +400,7 @@ final class CM170HIDMonitor: ObservableObject {
               session.state == .identified,
               isTransactionIdle else { return }
 
-        // The published HTUSB example for VID/PID 04D9:E000 polls with byte 5 = 0.
-        // Keep that reserved byte fixed until a real capture proves it is a counter.
-        let sequence: UInt8 = 0
+        let sequence = nextCommandTag()
         do {
             let transaction = try session.livePollTransaction(sequence: sequence)
             try session.livePollRequestWasSent(sequence: sequence)
@@ -439,26 +442,51 @@ final class CM170HIDMonitor: ObservableObject {
         }
     }
 
-    private func send(_ transaction: CM170HIDTransaction, to device: IOHIDDevice) {
-        // The manager callback is armed before this ordered three-report sequence.
-        // Report ID 0 is supplied as a separate IOKit argument.
-        let steps = [
+    private func nextCommandTag() -> UInt8 {
+        commandTag = CM170Protocol.nextTag(after: commandTag)
+        return commandTag
+    }
+
+    private func send(
+        _ transaction: CM170HIDTransaction,
+        to device: IOHIDDevice,
+        recoveryCommand: [UInt8]? = nil
+    ) {
+        var steps: [ReportStep] = []
+        if let recoveryCommand {
+            do {
+                steps.append(ReportStep(
+                    type: kIOHIDReportTypeFeature,
+                    bytes: try CM170HIDFraming.writeCommandFeaturePayload(commandLength: recoveryCommand.count),
+                    stage: "Preparing logger recovery command"
+                ))
+                steps.append(ReportStep(
+                    type: kIOHIDReportTypeOutput,
+                    bytes: try CM170HIDFraming.outputCommandPayload(recoveryCommand),
+                    stage: "Closing interrupted logger download mode"
+                ))
+            } catch {
+                failTransaction(error.localizedDescription)
+                return
+            }
+        }
+        steps.append(contentsOf: [
             ReportStep(
                 type: kIOHIDReportTypeFeature,
                 bytes: transaction.writeCommandFeaturePayload,
-                stage: "Writing command feature report"
+                stage: "Preparing K/hello command"
             ),
             ReportStep(
                 type: kIOHIDReportTypeOutput,
                 bytes: transaction.outputCommandPayload,
-                stage: "Writing command output report"
+                stage: "Sending K/hello command"
             ),
             ReportStep(
                 type: kIOHIDReportTypeFeature,
                 bytes: transaction.readDataFeaturePayload,
-                stage: "Requesting input data feature report"
+                stage: "Requesting first STX…ETX frame chunk"
             )
-        ]
+        ])
         sendReportStep(steps, at: 0, to: device, generation: transactionGeneration)
     }
 
@@ -472,7 +500,7 @@ final class CM170HIDMonitor: ObservableObject {
     ) {
         guard transactionGeneration == generation, transactionKind != nil else { return }
         guard index < steps.count else {
-            lastTransportStage = "All three HID reports completed successfully · waiting for device response"
+            lastTransportStage = "HID request sent · waiting for complete STX…ETX frame"
             // The response timer must not include the three sequential IOKit
             // report submissions. Each submission already has its own 1-second
             // IOKit timeout; starting the response timer before those writes
@@ -548,45 +576,52 @@ final class CM170HIDMonitor: ObservableObject {
         let generation = transactionGeneration
         transactionKind = kind
         responseBuffer.removeAll(keepingCapacity: true)
+        responseDeadline = nil
         transactionTimeout?.invalidate()
-        // Separate watchdog for the ordered report-write phase. Each IOKit
-        // write has a 1-second timeout, but a missing completion callback must
-        // not leave the transaction permanently stuck before the read request.
         transactionTimeout = scheduleTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
             Task { @MainActor in
-                guard let self,
-                      self.transactionGeneration == generation,
-                      self.transactionKind != nil else { return }
-                self.failTransaction(
-                    "Timed out while submitting the three HID reports. Last stage: \\(self.lastTransportStage)."
-                )
+                guard let self, self.transactionGeneration == generation, self.transactionKind != nil else { return }
+                self.failTransaction("Timed out while submitting HID reports. Last stage: \(self.lastTransportStage).")
             }
         }
     }
 
-    /// Starts only after all three command/read reports have been accepted by
-    /// IOKit. The per-report submission timeout is handled independently by
-    /// IOHIDDeviceSetReportWithCallback.
+    /// One absolute response deadline covers the frame's first chunk and ETX continuation.
     private func armResponseTimeout(_ timeout: TimeInterval) {
+        if responseDeadline == nil { responseDeadline = Date().addingTimeInterval(timeout) }
         let generation = transactionGeneration
+        let remaining = max(0.05, responseDeadline!.timeIntervalSinceNow)
         transactionTimeout?.invalidate()
-        transactionTimeout = scheduleTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
+        transactionTimeout = scheduleTimer(withTimeInterval: remaining, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.transactionGeneration == generation else { return }
-                let expectedLength: Int
                 let phase: String
                 switch self.transactionKind {
                 case .identification:
-                    expectedLength = CM170Protocol.identificationResponseLength
-                    phase = "identification"
+                    phase = "K/hello"
                 case .live(let sequence):
-                    expectedLength = CM170Protocol.logicalResponseLength
-                    phase = String(format: "live poll sequence 0x%02X", sequence)
+                    phase = String(format: "A/measurement tag 0x%02X", sequence)
                 case nil:
                     return
                 }
-                self.failTransaction("Timed out waiting for a complete \\(expectedLength)-byte response during \\(phase). \\(self.inputCallbackCount) HID input callback(s). Recent reports: \\(self.hidDiagnostics)")
+                self.failTransaction("Timed out waiting for the complete 32-byte frame during \(phase). \(self.inputCallbackCount) HID input callback(s). Recent reports: \(self.hidDiagnostics)")
             }
+        }
+    }
+
+    private func requestNextInputChunk(to device: IOHIDDevice, generation: Int) {
+        guard transactionGeneration == generation, transactionKind != nil else { return }
+        do {
+            let readStep = ReportStep(
+                type: kIOHIDReportTypeFeature,
+                bytes: try CM170HIDFraming.readDataFeaturePayload(
+                    logicalPayloadLength: CM170Protocol.inputChunkPayloadLength
+                ),
+                stage: "Requesting remaining STX…ETX frame bytes"
+            )
+            sendReportStep([readStep], at: 0, to: device, generation: generation)
+        } catch {
+            failTransaction(error.localizedDescription)
         }
     }
 
@@ -600,74 +635,79 @@ final class CM170HIDMonitor: ObservableObject {
         let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
         let phase: String
         switch transactionKind {
-        case .identification:
-            phase = "IDENTIFY"
-        case .live(let sequence):
-            phase = String(format: "LIVE 0x%02X", sequence)
-        case nil:
-            phase = "IDLE"
+        case .identification: phase = "HELLO"
+        case .live(let sequence): phase = String(format: "LIVE 0x%02X", sequence)
+        case nil: phase = "IDLE"
         }
         let reportLine = "Input #\(inputCallbackCount) [\(phase)] · IOKit \(result) · type \(reportType.rawValue) · ID \(reportID) · \(bytes.count) bytes · \(hex.isEmpty ? "no payload" : hex)"
         recentHIDReports.append(reportLine)
-        if recentHIDReports.count > 6 {
-            recentHIDReports.removeFirst(recentHIDReports.count - 6)
-        }
+        if recentHIDReports.count > 6 { recentHIDReports.removeFirst(recentHIDReports.count - 6) }
         hidDiagnostics = recentHIDReports.joined(separator: "\n")
+
         guard result == kIOReturnSuccess else {
             lastTransportError = "HID input callback failed (IOKit error \(result))."
             return
         }
-        // The inspected descriptor has no Report ID and all data arrives as
-        // input reports. Never let an unexpected report type/ID contaminate
-        // an in-flight logical response.
         guard reportType == kIOHIDReportTypeInput, reportID == CM170HIDFraming.reportID else {
             lastTransportError = "Ignored unexpected HID report type \(reportType.rawValue), ID \(reportID). Expected input report ID 0."
             return
         }
         guard transactionKind != nil else {
-            let hex = bytes.map { String(format: "%02X", $0) }.joined(separator: " ")
             lastResponse = "Unsolicited HID report: \(hex)"
+            return
+        }
+        if bytes.isEmpty {
+            if let activeDevice {
+                requestNextInputChunk(to: activeDevice, generation: transactionGeneration)
+            }
             return
         }
 
         do {
-            let expectedLength: Int
-            switch transactionKind {
-            case .identification:
-                expectedLength = CM170Protocol.identificationResponseLength
-            case .live:
-                expectedLength = CM170Protocol.logicalResponseLength
-            case nil:
-                return
-            }
             let complete = try CM170HIDFraming.appendResponseInputReport(
                 bytes,
                 to: &responseBuffer,
-                expectedLength: expectedLength
+                expectedLength: CM170Protocol.frameLength
             )
-            guard complete else { return }
+            guard complete else {
+                if let activeDevice {
+                    requestNextInputChunk(to: activeDevice, generation: transactionGeneration)
+                }
+                return
+            }
 
             transactionTimeout?.invalidate()
             transactionTimeout = nil
+            responseDeadline = nil
             let kind = transactionKind
             transactionKind = nil
-            let response = responseBuffer
+            let frame = responseBuffer
             responseBuffer.removeAll(keepingCapacity: true)
-            lastResponse = response.map { String(format: "%02X", $0) }.joined(separator: " ")
+            lastResponse = frame.map { String(format: "%02X", $0) }.joined(separator: " ")
 
             switch kind {
             case .identification:
-                try session.acceptIdentificationResponse(response)
+                try session.acceptIdentificationResponse(frame)
                 isIdentified = true
                 isMonitoring = false
-                status = "CM-170 identified · ready to start monitoring"
-                // Identification is a one-shot handshake. Live polling is a
-                // separate, explicit action so a successful handshake never
-                // silently starts a repeating sequence of HID writes.
-            case .live(let sequence):
-                let payload = try session.acceptLivePayload(response)
-                lastResponse = "Live payload: " + payload.map { String(format: "%02X", $0) }.joined(separator: " ")
-                status = "CM-170 live data received · SPL decoding pending"
+                status = "CM-170 K/hello accepted · ready for live readings"
+            case .live:
+                let measurement = try session.acceptLivePayload(frame)
+                store?.receiveMeterReading(
+                    measurement.decibels,
+                    weighting: measurement.weighting,
+                    response: measurement.response,
+                    source: "CM-170 USB"
+                )
+                lastResponse = String(
+                    format: "%.1f dB%@ · %@ · %d–%d dB",
+                    measurement.decibels,
+                    measurement.weighting,
+                    measurement.response,
+                    measurement.range.low,
+                    measurement.range.high
+                )
+                status = "CM-170 live measurement received"
             case nil:
                 break
             }
@@ -679,6 +719,7 @@ final class CM170HIDMonitor: ObservableObject {
     private func failTransaction(_ message: String) {
         transactionTimeout?.invalidate()
         transactionTimeout = nil
+        responseDeadline = nil
         pollTimer?.invalidate()
         pollTimer = nil
         transactionGeneration &+= 1
