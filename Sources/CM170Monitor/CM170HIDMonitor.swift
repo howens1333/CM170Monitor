@@ -544,10 +544,23 @@ final class CM170HIDMonitor: ObservableObject {
 
     private func beginTransaction(_ kind: TransactionKind) {
         transactionGeneration &+= 1
+        let generation = transactionGeneration
         transactionKind = kind
         responseBuffer.removeAll(keepingCapacity: true)
         transactionTimeout?.invalidate()
-        transactionTimeout = nil
+        // Separate watchdog for the ordered report-write phase. Each IOKit
+        // write has a 1-second timeout, but a missing completion callback must
+        // not leave the transaction permanently stuck before the read request.
+        transactionTimeout = scheduleTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self,
+                      self.transactionGeneration == generation,
+                      self.transactionKind != nil else { return }
+                self.failTransaction(
+                    "Timed out while submitting the three HID reports. Last stage: \\(self.lastTransportStage)."
+                )
+            }
+        }
     }
 
     /// Starts only after all three command/read reports have been accepted by
