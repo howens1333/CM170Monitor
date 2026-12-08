@@ -36,11 +36,12 @@ The app must be running and the Mac must be awake/logged in for the Sunday sched
 
 ## Build
 
-Requires macOS and Xcode Command Line Tools:
+Requires macOS and Xcode Command Line Tools. From the repository root, run:
 
 ```sh
-swift test
-swift build -c release
+bash Scripts/build-macos-app.sh
 ```
 
-GitHub Actions runs the Swift test suite and packages the Apple Silicon menu-bar app on pushes to `main` and the live-HID development branch, and on pull requests targeting `main`.
+The script runs the protocol tests, builds the release executable, creates an ad-hoc-signed `dist/CM170Monitor.app`, and packages `dist/CM170Monitor-macOS.zip`. On an Apple Silicon Mac, it verifies that the executable contains the `arm64` architecture. The ad-hoc signature is for local use; it is not an Apple Developer ID signature or notarization.
+
+GitHub Actions runs the platform-independent protocol tests first, then builds and packages the macOS app. Pull-request updates run once per commit; stale runs are cancelled to avoid wasting the private repository's included compute allowance.
