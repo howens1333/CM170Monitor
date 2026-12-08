@@ -64,6 +64,26 @@ final class CM170ProtocolTests: XCTestCase {
         )
     }
 
+    func testIdentificationAcknowledgementIsNotPrependedToDataPayload() throws {
+        var assembled: [UInt8] = []
+        let acknowledgement: [UInt8] = [0x01, 0x03, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
+        let data: [UInt8] = [
+            0x1F, 0x02, 0x88, 0x00, 0x88, 0x47, 0x82, 0x87,
+            0x88, 0x86, 0x04, 0x07, 0xA4, 0x38, 0x81, 0xE7,
+            0x57, 0x85, 0x02, 0x26, 0x11, 0x62, 0x17, 0x88,
+            0x38, 0x08, 0x14, 0x28, 0x64, 0x81, 0x15, 0x00
+        ]
+
+        XCTAssertFalse(try CM170HIDFraming.appendResponseInputReport(
+            acknowledgement, to: &assembled, expectedLength: 31
+        ))
+        XCTAssertTrue(try CM170HIDFraming.appendResponseInputReport(
+            data, to: &assembled, expectedLength: 31
+        ))
+        XCTAssertEqual(assembled, Array(data.dropFirst()))
+        XCTAssertNoThrow(try CM170Protocol.validateIdentificationResponse(assembled))
+    }
+
     func testLiveAcknowledgementIsNotPrependedToDataPayload() throws {
         var assembled: [UInt8] = []
         let acknowledgement: [UInt8] = [0x01, 0x03, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
