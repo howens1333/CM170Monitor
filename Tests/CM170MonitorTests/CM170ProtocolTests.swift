@@ -220,11 +220,4 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertThrowsError(try session.identificationTransaction())
     }
 
-    private func makeLiveResponse(sequence: UInt8) -> [UInt8] {
-        var response = [UInt8](repeating: 0, count: 32)
-        response[0] = 0x02
-        response[31] = 0x03
-        response[30] = sequence
-        return response
-    }
 }
