@@ -390,7 +390,7 @@ final class CM170HIDMonitor: ObservableObject {
     private func startRecoveryIdentification(on device: IOHIDDevice) throws {
         let recoveryTag = nextCommandTag()
         // K/status is the fixed zero-tag hello request in the original app.
-        let transaction = try session.identificationTransaction(tag: 0)
+        let transaction = try session.identificationTransaction()
         beginTransaction(.draining)
         status = "Recovering USB bridge · clearing pending data…"
         lastTransportError = nil
@@ -1009,7 +1009,7 @@ final class CM170HIDMonitor: ObservableObject {
             IOHIDDeviceUnscheduleFromRunLoop(
                 device,
                 CFRunLoopGetMain(),
-                CFRunLoopMode.defaultMode.rawValue
+                CFRunLoopMode.commonModes.rawValue
             )
         }
         if let buffer = inputReportBuffer {
