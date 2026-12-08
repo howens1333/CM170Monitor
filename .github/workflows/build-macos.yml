@@ -30,16 +30,18 @@ jobs:
       - name: Build native Apple Silicon release executable
         run: |
           swift build -c release --triple arm64-apple-macosx13.0
-          BINARY=".build/arm64-apple-macosx/release/CM170Monitor"
+          BINARY="$(find .build -type f -path '*/release/CM170Monitor' -print -quit)"
+          test -n "$BINARY"
           test -x "$BINARY"
-          file "$BINARY"
-          lipo -verify_arch arm64 "$BINARY"
+          cp "$BINARY" dist-CM170Monitor-arm64
+          file dist-CM170Monitor-arm64
+          lipo -verify_arch arm64 dist-CM170Monitor-arm64
 
       - name: Package menu bar app
         run: |
           APP="dist/CM170Monitor.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cp .build/arm64-apple-macosx/release/CM170Monitor "$APP/Contents/MacOS/CM170Monitor"
+          cp dist-CM170Monitor-arm64 "$APP/Contents/MacOS/CM170Monitor"
           cat > "$APP/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
