@@ -22,6 +22,10 @@ final class CM170HIDMonitor: ObservableObject {
     let communicationPaused = false
     let communicationPauseReason = "Active USB communication is enabled; the first transaction is a single, manually initiated K identification."
     private var inputCallbackCount = 0
+    // Device-level input registration (the configuration that delivered real
+    // reports in earlier builds). The buffer must outlive the registration.
+    private var inputReportBuffer: UnsafeMutablePointer<UInt8>?
+    private var inputDevice: IOHIDDevice?
     private static let logTimeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss.SSS"
@@ -82,33 +86,6 @@ final class CM170HIDMonitor: ObservableObject {
             kIOHIDProductIDKey as String: 0xE000
         ]
         IOHIDManagerSetDeviceMatching(newManager, matching as CFDictionary)
-
-        // Register at the manager level so IOKit owns appropriately-sized
-        // per-device input buffers and applies the callback to hot-plugged devices.
-        IOHIDManagerRegisterInputReportCallback(
-            newManager,
-            { context, result, _, reportType, reportID, report, reportLength in
-                guard let context else { return }
-                let monitor = Unmanaged<CM170HIDMonitor>
-                    .fromOpaque(context)
-                    .takeUnretainedValue()
-                let bytes: [UInt8]
-                if reportLength > 0 {
-                    bytes = Array(UnsafeBufferPointer(start: report, count: Int(reportLength)))
-                } else {
-                    bytes = []
-                }
-                Task { @MainActor in
-                    monitor.handleInputReport(
-                        bytes,
-                        result: result,
-                        reportType: reportType,
-                        reportID: reportID
-                    )
-                }
-            },
-            Unmanaged.passUnretained(self).toOpaque()
-        )
 
         // These callbacks report device matching and hot-plug lifecycle.
         // This callback reports IOKit's device-matching result; it is not a separate
@@ -176,6 +153,7 @@ final class CM170HIDMonitor: ObservableObject {
             if activeDevice != nil {
                 stopLiveMonitoring()
                 activeDevice = nil
+                endInputMonitoring()
                 session.deviceDisconnected()
                 lastResponse = "No protocol response yet"
             }
@@ -215,6 +193,7 @@ final class CM170HIDMonitor: ObservableObject {
             if let currentDevice = self.activeDevice,
                CFEqual(currentDevice as CFTypeRef, device as CFTypeRef) {
                 self.activeDevice = nil
+                endInputMonitoring()
             }
             isIdentified = false
             isMonitoring = false
@@ -235,6 +214,7 @@ final class CM170HIDMonitor: ObservableObject {
                 session.deviceDisconnected()
             }
             activeDevice = device
+            beginInputMonitoring(with: device)
             session.deviceConnected()
             lastTransportError = nil
             status = "USB connected · ready to identify"
@@ -246,6 +226,7 @@ final class CM170HIDMonitor: ObservableObject {
               CFEqual(activeDevice as CFTypeRef, device as CFTypeRef) else { return }
         stopLiveMonitoring()
         self.activeDevice = nil
+        endInputMonitoring()
         session.deviceDisconnected()
         isConnected = false
         isIdentified = false
@@ -254,6 +235,64 @@ final class CM170HIDMonitor: ObservableObject {
         deviceDescriptorSummary = "Not detected"
         lastResponse = "No protocol response yet"
         status = "CM-170 not detected"
+    }
+
+    private func beginInputMonitoring(with device: IOHIDDevice) {
+        endInputMonitoring()
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 32)
+        buffer.initialize(repeating: 0, count: 32)
+        inputReportBuffer = buffer
+        inputDevice = device
+
+        IOHIDDeviceRegisterInputReportCallback(
+            device,
+            buffer,
+            32,
+            { context, result, _, reportType, reportID, report, reportLength in
+                guard let context else { return }
+                let monitor = Unmanaged<CM170HIDMonitor>
+                    .fromOpaque(context)
+                    .takeUnretainedValue()
+                let bytes: [UInt8]
+                if reportLength > 0 {
+                    bytes = Array(UnsafeBufferPointer(start: report, count: Int(reportLength)))
+                } else {
+                    bytes = []
+                }
+                Task { @MainActor in
+                    monitor.handleInputReport(
+                        bytes,
+                        result: result,
+                        reportType: reportType,
+                        reportID: reportID
+                    )
+                }
+            },
+            Unmanaged.passUnretained(self).toOpaque()
+        )
+        IOHIDDeviceScheduleWithRunLoop(
+            device,
+            CFRunLoopGetMain(),
+            CFRunLoopMode.defaultMode.rawValue
+        )
+    }
+
+    /// Stop callbacks before releasing the memory registered with IOKit.
+    private func endInputMonitoring() {
+        if let device = inputDevice, let buffer = inputReportBuffer {
+            IOHIDDeviceRegisterInputReportCallback(device, buffer, 32, nil, nil)
+            IOHIDDeviceUnscheduleFromRunLoop(
+                device,
+                CFRunLoopGetMain(),
+                CFRunLoopMode.defaultMode.rawValue
+            )
+        }
+        if let buffer = inputReportBuffer {
+            buffer.deinitialize(count: 32)
+            buffer.deallocate()
+        }
+        inputReportBuffer = nil
+        inputDevice = nil
     }
 
     private func describeDevice(_ device: IOHIDDevice) -> String {
@@ -443,6 +482,7 @@ final class CM170HIDMonitor: ObservableObject {
             "Active USB communication: \(communicationPaused ? "DISABLED" : "ENABLED")",
             "Communication pause reason: \(communicationPauseReason)",
             "Device RequiresTCCAuthorization property: \(deviceAccessRequirement)",
+            "Input registration: device-level callback, 32-byte buffer (\(inputReportBuffer == nil ? "not registered" : "registered"))",
             "IOHIDManagerOpen result: \(managerOpenStatus)",
             "Device matching callback: \(deviceMatchStatus)",
             "HID descriptor: \(deviceDescriptorSummary)",
@@ -962,6 +1002,7 @@ final class CM170HIDMonitor: ObservableObject {
     }
 
     deinit {
+        inputReportBuffer?.deallocate()
         discoveryTimer?.invalidate()
         pollTimer?.invalidate()
         nextChunkTimer?.invalidate()
