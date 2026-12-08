@@ -92,7 +92,7 @@ final class CM170HIDMonitor: ObservableObject {
         )
 
         // These callbacks report device matching and hot-plug lifecycle.
-        // The matching callback result is not treated as a separate IOHIDDeviceOpen result.
+        // On initial enumeration, IOHIDManager passes the IOHIDDeviceOpen result to this callback.
         IOHIDManagerRegisterDeviceMatchingCallback(
             newManager,
             { context, result, _, device in
@@ -363,7 +363,7 @@ final class CM170HIDMonitor: ObservableObject {
             "Input Monitoring request: \(inputMonitoringRequestStatus)",
             "Device RequiresTCCAuthorization property: \(deviceAccessRequirement)",
             "IOHIDManagerOpen result: \(managerOpenStatus)",
-            "Device matching callback: \(deviceMatchStatus)",
+            "Device open/matching callback: \(deviceMatchStatus)",
             "HID descriptor: \(deviceDescriptorSummary)",
             "Raw HID report descriptor: \(reportDescriptorDetails)",
             "",
@@ -466,7 +466,7 @@ final class CM170HIDMonitor: ObservableObject {
                 guard let self, self.transactionGeneration == generation else { return }
                 guard result == kIOReturnSuccess else {
                     self.failTransaction(
-                        "HID report stage ‘\(step.stage)’ failed (IOKit error \\(result))."
+                        "HID report stage ‘\(step.stage)’ failed (IOKit error \(result))."
                     )
                     return
                 }
@@ -497,7 +497,7 @@ final class CM170HIDMonitor: ObservableObject {
         guard result == kIOReturnSuccess else {
             _ = retainedRequest.takeRetainedValue()
             failTransaction(
-                "Could not submit HID report stage ‘\(step.stage)’ (IOKit error \\(result))."
+                "Could not submit HID report stage ‘\(step.stage)’ (IOKit error \(result))."
             )
             return
         }
