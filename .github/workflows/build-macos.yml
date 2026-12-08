@@ -10,9 +10,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: cm170-macos-build-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build:
