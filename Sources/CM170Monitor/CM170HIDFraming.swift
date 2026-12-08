@@ -61,7 +61,11 @@ enum CM170HIDFraming {
     /// Live polls on the CM-170 produce a one-byte 0x03 acknowledgement,
     /// followed by a separate 31-byte data report. The acknowledgement is a
     /// complete control response, not the first byte of the data payload.
-    static func appendLiveInputReport(
+    /// Reassembles any HTUSB response, ignoring the standalone one-byte
+    /// 0x03 acknowledgement when it precedes the actual data payload. The
+    /// acknowledgement is used by both the initial identification and live
+    /// polling transactions.
+    static func appendResponseInputReport(
         _ report: [UInt8],
         to accumulated: inout [UInt8],
         expectedLength: Int
@@ -81,6 +85,19 @@ enum CM170HIDFraming {
             return false
         }
         return try appendInputReport(
+            report,
+            to: &accumulated,
+            expectedLength: expectedLength
+        )
+    }
+
+    /// Backwards-compatible semantic alias for live polling callers.
+    static func appendLiveInputReport(
+        _ report: [UInt8],
+        to accumulated: inout [UInt8],
+        expectedLength: Int
+    ) throws -> Bool {
+        try appendResponseInputReport(
             report,
             to: &accumulated,
             expectedLength: expectedLength
