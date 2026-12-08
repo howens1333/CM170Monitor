@@ -2,11 +2,17 @@ import XCTest
 @testable import CM170Monitor
 
 final class CM170ProtocolTests: XCTestCase {
+    /// Synthetic structure fixture, not a captured hardware response.
+    /// The original SE323 K/status reply uses 04...05 and carries "323"
+    /// at offsets 23–25; other response bytes are intentionally opaque.
     private func helloFrame() -> [UInt8] {
-        [0x02, 0xF4, 0x5A, 0xA5, 0x08, 0x88, 0xFF, 0xFF,
-         0xFF, 0x00, 0x16, 0x00, 0xA2, 0x05, 0x00, 0x0F,
-         0xFF, 0xFF, 0xFF, 0x00, 0xDC, 0xFF, 0xFF, 0x33,
-         0x32, 0x33, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x03]
+        var bytes = [UInt8](repeating: 0xFF, count: 32)
+        bytes[0] = 0x04
+        bytes[23] = 0x33
+        bytes[24] = 0x32
+        bytes[25] = 0x33
+        bytes[31] = 0x05
+        return bytes
     }
     private func measurementFrame(tag: UInt8, flags: UInt8 = 0x08, value: UInt16 = 602) -> [UInt8] {
         [0x02, flags, 0x00, 0x88, 0x44,
@@ -29,8 +35,19 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertEqual(CM170Protocol.nextTag(after: 0x02), 0x04)
         XCTAssertEqual(CM170Protocol.nextTag(after: 0xFF), 0x00)
     }
-    func testHelloFrameEnvelope() throws {
+    func testHelloFrameEnvelopeAndModelSignature() throws {
         XCTAssertNoThrow(try CM170Protocol.validateIdentificationResponse(helloFrame()))
+    }
+    func testHelloRejectsMeasurementEnvelope() {
+        var bytes = helloFrame()
+        bytes[0] = 0x02
+        bytes[31] = 0x03
+        XCTAssertThrowsError(try CM170Protocol.validateIdentificationResponse(bytes))
+    }
+    func testHelloRejectsWrongModelSignature() {
+        var bytes = helloFrame()
+        bytes[25] = 0x34
+        XCTAssertThrowsError(try CM170Protocol.validateIdentificationResponse(bytes))
     }
     func testMeasurementDecoder() throws {
         let result = try CM170Protocol.decodeMeasurement(measurementFrame(tag: 2), expectedTag: 2)
@@ -99,6 +116,9 @@ final class CM170ProtocolTests: XCTestCase {
         var assembled: [UInt8] = []
         XCTAssertFalse(try CM170HIDFraming.appendResponseInputReport([0, 0xFF, 0xFF], to: &assembled, expectedLength: 32))
         XCTAssertTrue(assembled.isEmpty)
+    }
+    func testIdentificationCommandUsesZeroTag() {
+        XCTAssertEqual(CM170Protocol.identificationCommand(tag: 0), [0x02, 0x4B, 0, 0, 0, 0, 0x03])
     }
     func testSessionRequiresHelloBeforeLivePoll() throws {
         var state = CM170ProtocolSession()
