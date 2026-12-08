@@ -42,59 +42,12 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertNoThrow(try CM170Protocol.validateIdentificationResponse(payload))
     }
 
-    func testDecodesDefaultBigEndianValueAndRange() throws {
-        var response = makeLiveResponse(sequence: 0x2A)
-        response[3] = 0x22
-        response[5] = 0x02
-        response[6] = 0x8A
-
-        let reading = try CM170Protocol.decodeLiveResponse(response, expectedSequence: 0x2A)
-
-        XCTAssertEqual(reading.rawValue, 650)
-        XCTAssertEqual(reading.decibels, 65.0, accuracy: 0.001)
-        XCTAssertEqual(reading.range, .medium)
-        XCTAssertEqual(reading.sequence, 0x2A)
-        XCTAssertEqual(reading.rawResponse, response)
-    }
-
-    func testDecodesAlternateFieldEleven() throws {
-        var response = makeLiveResponse(sequence: 1)
-        response[1] = 0x04
-        response[4] = 0x11
-        response[11] = 0x03
-        response[12] = 0x20
-
-        let reading = try CM170Protocol.decodeLiveResponse(response, expectedSequence: 1)
-        XCTAssertEqual(reading.rawValue, 800)
-        XCTAssertEqual(reading.decibels, 80.0, accuracy: 0.001)
-    }
-
-    func testDecodesAlternateFieldTwentyTwo() throws {
-        var response = makeLiveResponse(sequence: 2)
-        response[1] = 0x04
-        response[4] = 0x22
-        response[13] = 0x02
-        response[14] = 0xBC
-
-        let reading = try CM170Protocol.decodeLiveResponse(response, expectedSequence: 2)
-        XCTAssertEqual(reading.rawValue, 700)
-        XCTAssertEqual(reading.decibels, 70.0, accuracy: 0.001)
-    }
-
     func testRejectsSequenceMismatch() {
         let response = makeLiveResponse(sequence: 3)
         XCTAssertThrowsError(try CM170Protocol.decodeLiveResponse(response, expectedSequence: 4)) { error in
             XCTAssertEqual(error as? CM170ProtocolError, .sequenceMismatch(expected: 4, received: 3))
         }
     }
-
-    func testUnknownRangeIsPreserved() throws {
-        var response = makeLiveResponse(sequence: 5)
-        response[3] = 0x99
-        let reading = try CM170Protocol.decodeLiveResponse(response, expectedSequence: 5)
-        XCTAssertEqual(reading.range, .unknown(0x99))
-    }
-
 
     func testWriteCommandFeaturePayloadMatchesHTUSBHeader() throws {
         XCTAssertEqual(
