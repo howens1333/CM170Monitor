@@ -13,8 +13,6 @@ final class CM170HIDMonitor: ObservableObject {
     @Published private(set) var lastResponse = "No protocol response yet"
     @Published private(set) var lastTransportError: String?
     @Published private(set) var hidDiagnostics = "No HID input callbacks observed"
-    @Published private(set) var inputMonitoringPermission = "Unknown"
-    @Published private(set) var inputMonitoringRequestStatus = "Not requested"
     @Published private(set) var managerOpenStatus = "Not attempted"
     @Published private(set) var deviceAccessRequirement = "Not determined"
     @Published private(set) var deviceMatchStatus = "No matching callback yet"
@@ -128,7 +126,6 @@ final class CM170HIDMonitor: ObservableObject {
             CFRunLoopMode.commonModes.rawValue
         )
 
-        updateInputMonitoringPermission()
 
         let result = IOHIDManagerOpen(
             newManager,
@@ -189,8 +186,8 @@ final class CM170HIDMonitor: ObservableObject {
         isConnected = true
         deviceDescriptorSummary = describeDevice(device)
         deviceMatchStatus = result == kIOReturnSuccess
-            ? "Match callback succeeded (IOKit 0)"
-            : "Match callback failed (IOKit \(result))"
+            ? "Device open succeeded (IOKit 0)"
+            : "Device open failed (IOKit \(result))"
 
         guard result == kIOReturnSuccess else {
             if let currentDevice = self.activeDevice,
@@ -235,30 +232,6 @@ final class CM170HIDMonitor: ObservableObject {
         deviceDescriptorSummary = "Not detected"
         lastResponse = "No protocol response yet"
         status = "CM-170 not detected"
-    }
-
-    /// Requests macOS Input Monitoring access only after an explicit user action.
-    /// This does not send any USB report to the meter.
-    func requestInputMonitoringPermission() {
-        let granted = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
-        inputMonitoringRequestStatus = granted
-            ? "Granted by macOS"
-            : "Request submitted; awaiting user decision"
-        updateInputMonitoringPermission()
-    }
-
-    private func updateInputMonitoringPermission() {
-        let access = IOHIDCheckAccess(kIOHIDRequestTypeListenEvent)
-        switch access {
-        case kIOHIDAccessTypeGranted:
-            inputMonitoringPermission = "Granted"
-        case kIOHIDAccessTypeDenied:
-            inputMonitoringPermission = "Denied"
-        case kIOHIDAccessTypeUnknown:
-            inputMonitoringPermission = "Not yet decided"
-        default:
-            inputMonitoringPermission = "Unknown status (\(access.rawValue))"
-        }
     }
 
     private func describeDevice(_ device: IOHIDDevice) -> String {
@@ -359,8 +332,6 @@ final class CM170HIDMonitor: ObservableObject {
             "Last transport stage: \(lastTransportStage)",
             "Active USB communication: \(communicationPaused ? "DISABLED" : "ENABLED")",
             "Communication pause reason: \(communicationPauseReason)",
-            "Global Input Monitoring authorization: \(inputMonitoringPermission)",
-            "Input Monitoring request: \(inputMonitoringRequestStatus)",
             "Device RequiresTCCAuthorization property: \(deviceAccessRequirement)",
             "IOHIDManagerOpen result: \(managerOpenStatus)",
             "Device open/matching callback: \(deviceMatchStatus)",
