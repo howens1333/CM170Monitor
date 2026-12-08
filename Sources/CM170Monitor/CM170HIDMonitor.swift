@@ -505,7 +505,10 @@ final class CM170HIDMonitor: ObservableObject {
             // report submissions. Each submission already has its own 1-second
             // IOKit timeout; starting the response timer before those writes
             // can expire before the read request has even been issued.
-            armResponseTimeout(3.0)
+            // The Holtek bridge can deliver the final ETX continuation well
+            // after the 31-byte data packet. Keep one bounded deadline across
+            // both reads instead of discarding a valid late terminator.
+            armResponseTimeout(8.0)
             return
         }
 
