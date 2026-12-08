@@ -626,20 +626,11 @@ final class CM170HIDMonitor: ObservableObject {
             case nil:
                 return
             }
-            let complete: Bool
-            if case .live = transactionKind {
-                complete = try CM170HIDFraming.appendLiveInputReport(
-                    bytes,
-                    to: &responseBuffer,
-                    expectedLength: expectedLength
-                )
-            } else {
-                complete = try CM170HIDFraming.appendInputReport(
-                    bytes,
-                    to: &responseBuffer,
-                    expectedLength: expectedLength
-                )
-            }
+            let complete = try CM170HIDFraming.appendResponseInputReport(
+                bytes,
+                to: &responseBuffer,
+                expectedLength: expectedLength
+            )
             guard complete else { return }
 
             transactionTimeout?.invalidate()
