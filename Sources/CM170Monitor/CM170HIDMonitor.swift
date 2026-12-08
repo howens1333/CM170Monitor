@@ -414,7 +414,10 @@ final class CM170HIDMonitor: ObservableObject {
     }
 
     /// Owns a stable report buffer until IOKit calls the completion callback.
-    private final class ReportWriteRequest {
+    // SAFETY: The report buffer and length are immutable after init. Ownership
+    // is transferred to IOKit through the retained callback context, and the
+    // buffer is released exactly once by the completion or immediate-error path.
+    private final class ReportWriteRequest: @unchecked Sendable {
         let buffer: UnsafeMutablePointer<UInt8>
         let length: CFIndex
         let completion: (IOReturn) -> Void
