@@ -18,9 +18,9 @@ enum CM170Protocol {
     }
 
     static func nextTag(after current: UInt8) -> UInt8 {
-        var next = current &+ 1
-        if next == 0x03 { next &+= 1 } // reserve 0x03 for ETX
-        return next
+        // The tag occupies byte 5; ETX is a separate byte at offset 6.
+        // 0x03 is therefore a valid tag and must not be skipped.
+        current &+ 1
     }
 
     /// K/status payload is otherwise opaque; verify the SE323 envelope and signature fragment.
