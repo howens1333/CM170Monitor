@@ -242,11 +242,26 @@ final class CM170HIDMonitor: ObservableObject {
             return String(format: "0x%X", value.uint32Value)
         }
 
+        func stringProperty(_ key: String) -> String {
+            guard let value = IOHIDDeviceGetProperty(device, key as CFString) as? String,
+                  !value.isEmpty else { return "not reported" }
+            return value
+        }
+
         let usagePage = number("PrimaryUsagePage")
         let usage = number("PrimaryUsage")
+        let vendorID = number("VendorID")
+        let productID = number("ProductID")
+        let interfaceNumber = number("InterfaceNumber")
+        let locationID = number("LocationID")
+        let transport = stringProperty("Transport")
+        let manufacturer = stringProperty("Manufacturer")
+        let product = stringProperty("Product")
+        let serial = stringProperty("SerialNumber")
         let maxInput = number("MaxInputReportSize")
         let maxOutput = number("MaxOutputReportSize")
         let maxFeature = number("MaxFeatureReportSize")
+        deviceDescriptorSummary = "USB/HID \(transport) · VID/PID \(vendorID)/\(productID) · interface \(interfaceNumber) · location \(locationID) · usage \(usagePage)/\(usage) · reports in/out/feature \(maxInput)/\(maxOutput)/\(maxFeature) · manufacturer \(manufacturer) · product \(product) · serial \(serial)"
         if let requiresTCC = IOHIDDeviceGetProperty(
             device,
             "RequiresTCCAuthorization" as CFString
