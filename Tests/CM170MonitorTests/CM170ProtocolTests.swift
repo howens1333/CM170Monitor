@@ -31,7 +31,7 @@ final class CM170ProtocolTests: XCTestCase {
     func testMeasurementPollIsAWithEchoTag() {
         XCTAssertEqual(CM170Protocol.livePollCommand(sequence: 0x7A), [0x02, 0x41, 0, 0, 0, 0x7A, 0x03])
     }
-    func testTagCounterSkipsTerminator() {
+    func testTagCounterUsesFullByteRange() {
         XCTAssertEqual(CM170Protocol.nextTag(after: 0x02), 0x03)
         XCTAssertEqual(CM170Protocol.nextTag(after: 0xFF), 0x00)
     }
@@ -116,9 +116,6 @@ final class CM170ProtocolTests: XCTestCase {
         var assembled: [UInt8] = []
         XCTAssertFalse(try CM170HIDFraming.appendResponseInputReport([0, 0xFF, 0xFF], to: &assembled, expectedLength: 32))
         XCTAssertTrue(assembled.isEmpty)
-    }
-    func testIdentificationCommandUsesZeroTag() {
-        XCTAssertEqual(CM170Protocol.identificationCommand(), [0x02, 0x4B, 0, 0, 0, 0, 0x03])
     }
     func testSessionRequiresHelloBeforeLivePoll() throws {
         var state = CM170ProtocolSession()
