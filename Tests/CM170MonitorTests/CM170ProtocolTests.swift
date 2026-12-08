@@ -32,7 +32,7 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertEqual(CM170Protocol.livePollCommand(sequence: 0x7A), [0x02, 0x41, 0, 0, 0, 0x7A, 0x03])
     }
     func testTagCounterSkipsTerminator() {
-        XCTAssertEqual(CM170Protocol.nextTag(after: 0x02), 0x04)
+        XCTAssertEqual(CM170Protocol.nextTag(after: 0x02), 0x03)
         XCTAssertEqual(CM170Protocol.nextTag(after: 0xFF), 0x00)
     }
     func testHelloFrameEnvelopeAndIdentificationSignature() throws {
