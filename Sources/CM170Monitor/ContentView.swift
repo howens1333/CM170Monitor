@@ -57,13 +57,22 @@ struct MenuContentView: View {
                 Label("USB communication paused", systemImage: "pause.circle")
                     .foregroundStyle(.secondary)
                     .help(hardware.communicationPauseReason)
+            } else if hardware.communicationPaused {
+                Label("USB communication paused", systemImage: "pause.circle")
+                    .foregroundStyle(.secondary)
+                    .help(hardware.communicationPauseReason)
+            } else if hardware.isIdentified {
+                Button {
+                    hardware.startLiveMonitoring()
+                } label: {
+                    Label("Start Live Monitoring", systemImage: "waveform.path")
+                }
             } else {
                 Button {
-                    hardware.identifyAndStartMonitoring()
+                    hardware.identifyMeter()
                 } label: {
-                    Label("Identify & Start Live Monitoring", systemImage: "waveform.path")
+                    Label("Identify Meter", systemImage: "checkmark.seal")
                 }
-                .disabled(hardware.isIdentified)
             }
         }
 
