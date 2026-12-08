@@ -376,7 +376,7 @@ final class CM170HIDMonitor: ObservableObject {
             "Communication pause reason: \(communicationPauseReason)",
             "Device RequiresTCCAuthorization property: \(deviceAccessRequirement)",
             "IOHIDManagerOpen result: \(managerOpenStatus)",
-            "Device open/matching callback: \(deviceMatchStatus)",
+            "Device matching callback: \(deviceMatchStatus)",
             "HID descriptor: \(deviceDescriptorSummary)",
             "Raw HID report descriptor: \(reportDescriptorDetails)",
             "",
@@ -586,6 +586,13 @@ final class CM170HIDMonitor: ObservableObject {
         hidDiagnostics = recentHIDReports.joined(separator: "\n")
         guard result == kIOReturnSuccess else {
             lastTransportError = "HID input callback failed (IOKit error \(result))."
+            return
+        }
+        // The inspected descriptor has no Report ID and all data arrives as
+        // input reports. Never let an unexpected report type/ID contaminate
+        // an in-flight logical response.
+        guard reportType == kIOHIDReportTypeInput, reportID == CM170HIDFraming.reportID else {
+            lastTransportError = "Ignored unexpected HID report type \(reportType.rawValue), ID \(reportID). Expected input report ID 0."
             return
         }
         guard transactionKind != nil else {
