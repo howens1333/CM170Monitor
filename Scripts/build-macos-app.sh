@@ -26,19 +26,15 @@ echo "==> Running isolated protocol tests"
 bash "$ROOT_DIR/Scripts/test-protocol-core.sh"
 
 echo "==> Building release executable"
-swift build -c release
+swift build -c release --triple arm64-apple-macosx13.0
 BINARY="$ROOT_DIR/.build/release/CM170Monitor"
 if [[ ! -x "$BINARY" ]]; then
   echo "Release executable was not produced at $BINARY" >&2
   exit 1
 fi
 
-if [[ "$(uname -m)" == "arm64" ]]; then
-  echo "==> Verifying Apple Silicon executable"
-  lipo -verify_arch arm64 "$BINARY"
-else
-  echo "WARNING: Building on $(uname -m); this will not be a native Apple Silicon build." >&2
-fi
+echo "==> Verifying Apple Silicon executable"
+lipo -verify_arch arm64 "$BINARY"
 
 echo "==> Packaging app bundle"
 rm -rf "$APP_PATH" "$ZIP_PATH"
