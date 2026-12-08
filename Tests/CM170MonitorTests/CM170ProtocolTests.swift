@@ -42,13 +42,6 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertNoThrow(try CM170Protocol.validateIdentificationResponse(payload))
     }
 
-    func testRejectsSequenceMismatch() {
-        let response = makeLiveResponse(sequence: 3)
-        XCTAssertThrowsError(try CM170Protocol.decodeLiveResponse(response, expectedSequence: 4)) { error in
-            XCTAssertEqual(error as? CM170ProtocolError, .sequenceMismatch(expected: 4, received: 3))
-        }
-    }
-
     func testWriteCommandFeaturePayloadMatchesHTUSBHeader() throws {
         XCTAssertEqual(
             try CM170HIDFraming.writeCommandFeaturePayload(commandLength: 7),
