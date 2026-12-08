@@ -10,10 +10,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: cm170-macos-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: Build CM170 Monitor
-    runs-on: macos-15
+    name: Build CM170 Monitor (Apple Silicon)
+    runs-on: macos-15-arm64
+    timeout-minutes: 20
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -24,43 +29,16 @@ jobs:
           swift --version
           uname -m
 
-      - name: Run protocol tests
-        run: swift test
+      - name: Test, compile, and package
+        run: bash Scripts/build-macos-app.sh
 
-      - name: Build release executable
-        run: swift build -c release
-
-      - name: Package menu bar app
+      - name: Verify app bundle
         run: |
-          APP="dist/CM170Monitor.app"
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cp .build/release/CM170Monitor "$APP/Contents/MacOS/CM170Monitor"
-          cat > "$APP/Contents/Info.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleName</key><string>CM170 Monitor</string>
-            <key>CFBundleDisplayName</key><string>CM170 Monitor</string>
-            <key>CFBundleIdentifier</key><string>com.howens1333.cm170monitor</string>
-            <key>CFBundleExecutable</key><string>CM170Monitor</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>0.2.0</string>
-            <key>CFBundleVersion</key><string>${GITHUB_RUN_NUMBER}</string>
-            <key>LSMinimumSystemVersion</key><string>13.0</string>
-            <key>LSUIElement</key><true/>
-            <key>NSHighResolutionCapable</key><true/>
-            <key>NSPrincipalClass</key><string>NSApplication</string>
-          </dict>
-          </plist>
-          PLIST
-          printf 'APPL????' > "$APP/Contents/PkgInfo"
-          plutil -lint "$APP/Contents/Info.plist"
-          test -x "$APP/Contents/MacOS/CM170Monitor"
-          codesign --force --deep --sign - "$APP"
-          codesign --verify --deep --strict "$APP"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" dist/CM170Monitor-macOS.zip
-          unzip -l dist/CM170Monitor-macOS.zip
+          test -d dist/CM170Monitor.app
+          test -x dist/CM170Monitor.app/Contents/MacOS/CM170Monitor
+          plutil -lint dist/CM170Monitor.app/Contents/Info.plist
+          codesign --verify --deep --strict dist/CM170Monitor.app
+          unzip -t dist/CM170Monitor-macOS.zip
 
       - name: Upload app
         uses: actions/upload-artifact@v4
