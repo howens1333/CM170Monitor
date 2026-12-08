@@ -11,6 +11,40 @@ permissions:
   contents: read
 
 jobs:
+  protocol-tests:
+    name: Run platform-independent protocol tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Swift
+        uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.1.2"
+
+      - name: Test protocol framing and session logic
+        run: |
+          CORE="/tmp/cm170-protocol-tests"
+          mkdir -p "$CORE/Sources/CM170Core" "$CORE/Tests/CM170CoreTests"
+          cp Sources/CM170Monitor/CM170HIDFraming.swift "$CORE/Sources/CM170Core/"
+          cp Sources/CM170Monitor/CM170Protocol.swift "$CORE/Sources/CM170Core/"
+          cp Sources/CM170Monitor/CM170ProtocolSession.swift "$CORE/Sources/CM170Core/"
+          sed 's/@testable import CM170Monitor/@testable import CM170Core/' Tests/CM170MonitorTests/CM170ProtocolTests.swift > "$CORE/Tests/CM170CoreTests/CM170ProtocolTests.swift"
+          cat > "$CORE/Package.swift" <<'PACKAGE'
+          // swift-tools-version: 5.9
+          import PackageDescription
+          let package = Package(
+              name: "CM170Core",
+              products: [.library(name: "CM170Core", targets: ["CM170Core"])],
+              targets: [
+                  .target(name: "CM170Core"),
+                  .testTarget(name: "CM170CoreTests", dependencies: ["CM170Core"])
+              ]
+          )
+          PACKAGE
+          swift test --package-path "$CORE"
+
   build:
     name: Build CM170 Monitor
     runs-on: macos-15
