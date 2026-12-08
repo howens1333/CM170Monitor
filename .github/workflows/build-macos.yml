@@ -1,11 +1,14 @@
 name: Build macOS app
 
 on:
-  push:
-    branches: [main, feature/live-hid-protocol]
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+# Avoid duplicate push + pull_request builds and replace obsolete queued PR builds.
+concurrency:
+  group: cm170-monitor-\${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
