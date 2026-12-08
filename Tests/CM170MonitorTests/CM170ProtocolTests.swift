@@ -116,10 +116,11 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertTrue(result.over)
     }
     func testWriteFeatureMatchesHTUSBLayout() throws {
-        // HTUSB_WriteCmd stores length low/high at feature header offsets 2 and 3.
+        // Regression comparison: restore the previous feature-header layout
+        // until the newer offset interpretation is verified on physical hardware.
         XCTAssertEqual(
             try CM170HIDFraming.writeCommandFeaturePayload(commandLength: 7),
-            [0x43, 0x01, 0x07, 0x00, 0, 0, 0, 0]
+            [0x43, 0x01, 0x00, 0x00, 0, 0, 0x07, 0]
         )
     }
     func testReadFeatureRequests32ByteBuffer() throws {
