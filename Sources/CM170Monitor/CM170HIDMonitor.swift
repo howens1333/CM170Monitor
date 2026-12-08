@@ -90,7 +90,9 @@ final class CM170HIDMonitor: ObservableObject {
         )
 
         // These callbacks report device matching and hot-plug lifecycle.
-        // On initial enumeration, IOHIDManager passes the IOHIDDeviceOpen result to this callback.
+        // This callback reports IOKit's device-matching result; it is not a separate
+        // IOHIDDeviceOpen call and must not be presented as proof that the device
+        // was explicitly opened by this application.
         IOHIDManagerRegisterDeviceMatchingCallback(
             newManager,
             { context, result, _, device in
@@ -284,7 +286,7 @@ final class CM170HIDMonitor: ObservableObject {
 
     /// Sends the known SE323 K identification request. This is deliberately
     /// user-triggered; merely plugging in the meter never transmits a command.
-    func identifyAndStartMonitoring() {
+    func identifyMeter() {
         guard !communicationPaused else {
             status = communicationPauseReason
             lastTransportError = "No USB reports were sent. Active communication is locked pending protocol and hardware review."
@@ -313,6 +315,26 @@ final class CM170HIDMonitor: ObservableObject {
         }
     }
 
+    func startLiveMonitoring() {
+        guard !communicationPaused else {
+            status = communicationPauseReason
+            return
+        }
+        guard isConnected, isIdentified, session.state == .identified else {
+            status = "Identify the meter before starting live monitoring"
+            return
+        }
+        guard !isMonitoring else { return }
+
+        isMonitoring = true
+        status = "CM-170 live monitoring started · SPL decoding pending"
+        pollTimer?.invalidate()
+        pollTimer = scheduleTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.beginLivePoll() }
+        }
+        beginLivePoll()
+    }
+
     func stopLiveMonitoring() {
         pollTimer?.invalidate()
         pollTimer = nil
@@ -323,10 +345,9 @@ final class CM170HIDMonitor: ObservableObject {
         responseBuffer.removeAll()
         isMonitoring = false
         if isConnected {
-            session = CM170ProtocolSession()
-            session.deviceConnected()
-            isIdentified = false
-            status = "USB connected · ready to identify"
+            status = isIdentified
+                ? "CM-170 identified · monitoring stopped"
+                : "USB connected · ready to identify"
         }
     }
 
@@ -596,15 +617,11 @@ final class CM170HIDMonitor: ObservableObject {
             case .identification:
                 try session.acceptIdentificationResponse(response)
                 isIdentified = true
-                isMonitoring = true
-                status = "CM-170 protocol handshake accepted · live monitoring"
-                pollTimer?.invalidate()
-                // Keep USB traffic conservative while the device protocol is still
-                // being characterized. A live poll sends three HID reports.
-                pollTimer = scheduleTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
-                    Task { @MainActor in self?.beginLivePoll() }
-                }
-                beginLivePoll()
+                isMonitoring = false
+                status = "CM-170 identified · ready to start monitoring"
+                // Identification is a one-shot handshake. Live polling is a
+                // separate, explicit action so a successful handshake never
+                // silently starts a repeating sequence of HID writes.
             case .live(let sequence):
                 let payload = try session.acceptLivePayload(response)
                 nextSequence = sequence &+ 1
