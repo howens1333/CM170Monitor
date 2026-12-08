@@ -50,14 +50,32 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertThrowsError(try CM170Protocol.decodeMeasurement(measurementFrame(tag: 2, value: 0xFFFF), expectedTag: 2))
     }
     func testWriteFeatureMatchesHTUSBLayout() throws {
-        // Length low byte lives at header byte 6 (HTUSB_WriteCmd disassembly), not byte 2.
-        XCTAssertEqual(try CM170HIDFraming.writeCommandFeaturePayload(commandLength: 7), [0x43, 0x01, 0, 0, 0, 0, 0x07, 0])
+        // HTUSB_WriteCmd stores length low/high at feature header offsets 2 and 3.
+        XCTAssertEqual(
+            try CM170HIDFraming.writeCommandFeaturePayload(commandLength: 7),
+            [0x43, 0x01, 0x07, 0x00, 0, 0, 0, 0]
+        )
     }
     func testReadFeatureRequests32ByteBuffer() throws {
         XCTAssertEqual(try CM170HIDFraming.readDataFeaturePayload(logicalPayloadLength: 31), [0x43, 0x04, 0x20, 0, 0, 0, 0, 0])
     }
     func testOutputCarriesKCommandFrame() throws {
-        XCTAssertEqual(try CM170HIDFraming.outputCommandPayload(CM170Protocol.identificationCommand(tag: 0)), [0x07, 0x02, 0x4B, 0, 0, 0, 0, 0x03])
+        XCTAssertEqual(
+            try CM170HIDFraming.outputCommandPayload(CM170Protocol.identificationCommand(tag: 0)),
+            [0x07, 0x02, 0x4B, 0, 0, 0, 0, 0x03]
+        )
+    }
+    func testOutputCarriesACommandFrame() throws {
+        XCTAssertEqual(
+            try CM170HIDFraming.outputCommandPayload(CM170Protocol.livePollCommand(sequence: 0x7A)),
+            [0x07, 0x02, 0x41, 0, 0, 0, 0x7A, 0x03]
+        )
+    }
+    func testOutputCarriesQCommandFrame() throws {
+        XCTAssertEqual(
+            try CM170HIDFraming.outputCommandPayload(CM170Protocol.endDownloadCommand(tag: 1)),
+            [0x07, 0x02, 0x71, 0, 0, 0, 1, 0x03]
+        )
     }
     func testReassemblesSeparateETX() throws {
         let frame = helloFrame()
