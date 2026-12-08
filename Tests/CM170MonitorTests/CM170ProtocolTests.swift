@@ -66,6 +66,31 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertThrowsError(try CM170Protocol.decodeMeasurement(measurementFrame(tag: 2), expectedTag: 3))
         XCTAssertThrowsError(try CM170Protocol.decodeMeasurement(measurementFrame(tag: 2, value: 0xFFFF), expectedTag: 2))
     }
+    func testLiveFrameRejectsWrongMarkersAndRange() {
+        var badMarkers = measurementFrame(tag: 3)
+        badMarkers[31] = 0x05
+        XCTAssertThrowsError(try CM170Protocol.validateLivePayload(badMarkers, expectedTag: 3))
+
+        var badRange = measurementFrame(tag: 3)
+        badRange[3] = 0x55
+        XCTAssertThrowsError(try CM170Protocol.validateLivePayload(badRange, expectedTag: 3))
+    }
+    func testTagValueThreeIsValidInMeasurementFrame() throws {
+        let frame = measurementFrame(tag: 0x03)
+        XCTAssertNoThrow(try CM170Protocol.validateLivePayload(frame, expectedTag: 0x03))
+    }
+    func testAllDocumentedMeasurementFlagsDecode() throws {
+        let result = try CM170Protocol.decodeMeasurement(
+            measurementFrame(tag: 9, flags: 0xDD),
+            expectedTag: 9
+        )
+        XCTAssertEqual(result.weighting, "A")
+        XCTAssertEqual(result.response, "FAST")
+        XCTAssertTrue(result.recording)
+        XCTAssertTrue(result.minMaxMode)
+        XCTAssertTrue(result.under)
+        XCTAssertTrue(result.over)
+    }
     func testWriteFeatureMatchesHTUSBLayout() throws {
         // HTUSB_WriteCmd stores length low/high at feature header offsets 2 and 3.
         XCTAssertEqual(
@@ -116,6 +141,24 @@ final class CM170ProtocolTests: XCTestCase {
         var assembled: [UInt8] = []
         XCTAssertFalse(try CM170HIDFraming.appendResponseInputReport([0, 0xFF, 0xFF], to: &assembled, expectedLength: 32))
         XCTAssertTrue(assembled.isEmpty)
+    }
+    func testInputPacketRejectsImpossibleDeclaredCount() {
+        var assembled: [UInt8] = []
+        XCTAssertThrowsError(
+            try CM170HIDFraming.appendResponseInputReport([0x20, 0x01], to: &assembled, expectedLength: 32)
+        )
+    }
+    func testInputPacketRejectsResponseOverflow() {
+        var assembled = [UInt8](repeating: 0x02, count: 30)
+        XCTAssertThrowsError(
+            try CM170HIDFraming.appendResponseInputReport([0x03, 0x11, 0x22, 0x33], to: &assembled, expectedLength: 32)
+        )
+    }
+    func testFeatureBuildersRejectOutOfRangeLengths() {
+        XCTAssertThrowsError(try CM170HIDFraming.writeCommandFeaturePayload(commandLength: 0))
+        XCTAssertThrowsError(try CM170HIDFraming.writeCommandFeaturePayload(commandLength: 256))
+        XCTAssertThrowsError(try CM170HIDFraming.readDataFeaturePayload(logicalPayloadLength: 0))
+        XCTAssertThrowsError(try CM170HIDFraming.readDataFeaturePayload(logicalPayloadLength: 255))
     }
     func testSessionRequiresHelloBeforeLivePoll() throws {
         var state = CM170ProtocolSession()
