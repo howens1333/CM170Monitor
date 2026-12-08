@@ -237,6 +237,26 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertEqual(session.state, .identified)
     }
 
+    func testCancellingLivePollReturnsToIdentifiedState() throws {
+        var session = CM170ProtocolSession()
+        session.deviceConnected()
+        try session.identificationRequestWasSent()
+        let identification: [UInt8] = [
+            0x02, 0x88, 0x00, 0x88, 0x47, 0x82, 0x87, 0x88,
+            0x86, 0x04, 0x07, 0xA4, 0x38, 0x81, 0xE7, 0x57,
+            0x85, 0x02, 0x26, 0x11, 0x62, 0x17, 0x88, 0x38,
+            0x08, 0x14, 0x28, 0x64, 0x81, 0x15, 0x00
+        ]
+        try session.acceptIdentificationResponse(identification)
+        try session.livePollRequestWasSent(sequence: 0x12)
+        XCTAssertEqual(session.state, .awaitingLiveResponse(sequence: 0x12))
+
+        session.cancelLivePoll()
+
+        XCTAssertEqual(session.state, .identified)
+        XCTAssertNoThrow(try session.livePollTransaction(sequence: 0x13))
+    }
+
     func testDisconnectResetsSessionState() throws {
         var session = CM170ProtocolSession()
         session.deviceConnected()
