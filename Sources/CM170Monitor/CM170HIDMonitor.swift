@@ -312,7 +312,7 @@ final class CM170HIDMonitor: ObservableObject {
             // Arm the response state before writing; an unusually fast device
             // response must never arrive while the transaction is still "idle".
             try session.identificationRequestWasSent()
-            beginTransaction(.identification, timeout: 1.0)
+            beginTransaction(.identification)
             status = "Sending identification request…"
             lastTransportError = nil
             send(transaction, to: device)
@@ -400,7 +400,7 @@ final class CM170HIDMonitor: ObservableObject {
         do {
             let transaction = try session.livePollTransaction(sequence: sequence)
             try session.livePollRequestWasSent(sequence: sequence)
-            beginTransaction(.live(sequence: sequence), timeout: 1.0)
+            beginTransaction(.live(sequence: sequence))
             send(transaction, to: device)
         } catch {
             failTransaction(error.localizedDescription)
@@ -471,7 +471,12 @@ final class CM170HIDMonitor: ObservableObject {
     ) {
         guard transactionGeneration == generation, transactionKind != nil else { return }
         guard index < steps.count else {
-            lastTransportStage = "All three HID reports completed successfully"
+            lastTransportStage = "All three HID reports completed successfully · waiting for device response"
+            // The response timer must not include the three sequential IOKit
+            // report submissions. Each submission already has its own 1-second
+            // IOKit timeout; starting the response timer before those writes
+            // can expire before the read request has even been issued.
+            armResponseTimeout(3.0)
             return
         }
 
@@ -537,11 +542,19 @@ final class CM170HIDMonitor: ObservableObject {
         return timer
     }
 
-    private func beginTransaction(_ kind: TransactionKind, timeout: TimeInterval) {
+    private func beginTransaction(_ kind: TransactionKind) {
         transactionGeneration &+= 1
-        let generation = transactionGeneration
         transactionKind = kind
         responseBuffer.removeAll(keepingCapacity: true)
+        transactionTimeout?.invalidate()
+        transactionTimeout = nil
+    }
+
+    /// Starts only after all three command/read reports have been accepted by
+    /// IOKit. The per-report submission timeout is handled independently by
+    /// IOHIDDeviceSetReportWithCallback.
+    private func armResponseTimeout(_ timeout: TimeInterval) {
+        let generation = transactionGeneration
         transactionTimeout?.invalidate()
         transactionTimeout = scheduleTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
             Task { @MainActor in
@@ -556,10 +569,9 @@ final class CM170HIDMonitor: ObservableObject {
                     expectedLength = CM170Protocol.logicalResponseLength
                     phase = String(format: "live poll sequence 0x%02X", sequence)
                 case nil:
-                    expectedLength = 0
-                    phase = "unknown transaction"
+                    return
                 }
-                self.failTransaction("Timed out waiting for a complete \(expectedLength)-byte response during \(phase). \(self.inputCallbackCount) HID input callback(s). Recent reports: \(self.hidDiagnostics)")
+                self.failTransaction("Timed out waiting for a complete \\(expectedLength)-byte response during \\(phase). \\(self.inputCallbackCount) HID input callback(s). Recent reports: \\(self.hidDiagnostics)")
             }
         }
     }
