@@ -343,6 +343,7 @@ final class CM170HIDMonitor: ObservableObject {
         transactionGeneration &+= 1
         transactionKind = nil
         responseBuffer.removeAll()
+        session.cancelLivePoll()
         isMonitoring = false
         if isConnected {
             status = isIdentified
