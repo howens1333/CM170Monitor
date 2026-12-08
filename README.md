@@ -48,9 +48,7 @@ The script runs isolated protocol-core tests, builds the complete macOS executab
 
 ### Build using the M4 Mac (one-time runner)
 
-As of December 8, 2026, GitHub is failing to allocate both Ubuntu and macOS hosted runners for this private repository. The jobs terminate before the first step, so this is not a compiler error from the app.
-
-To build through GitHub Actions on the M4 without leaving a permanent self-hosted runner installed:
+The pull-request workflow runs the full Swift test suite, builds the ARM64 release executable, packages the app, and uploads a 30-day artifact. If hosted runner capacity is unavailable or a build remains queued, you can run the same workflow on the M4 without leaving a permanent self-hosted runner installed:
 
 1. Update a local checkout to the `feature/live-hid-protocol` branch.
 2. Make sure GitHub CLI is installed and signed in with an account that has admin access to this repository:
