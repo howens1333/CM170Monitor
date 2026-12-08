@@ -20,7 +20,7 @@ final class CM170HIDMonitor: ObservableObject {
     @Published private(set) var reportDescriptorDetails = "Not retrieved"
     @Published private(set) var lastTransportStage = "No HID transaction sent"
     let communicationPaused = false
-    let communicationPauseReason = "Active USB communication is enabled for a manually initiated, single identification transaction."
+    let communicationPauseReason = "Active USB communication is enabled; the first transaction is a single, manually initiated K identification."
     private var inputCallbackCount = 0
     private var recentHIDReports: [String] = []
 
@@ -318,37 +318,15 @@ final class CM170HIDMonitor: ObservableObject {
         }
 
         do {
-            // q closes a logger download left by earlier P/0x50 test attempts.
-            // K is the meter hello/status command; A is the measurement poll command.
-            let recoveryTag = nextCommandTag()
+            // First hardware contact is deliberately minimal: exactly the SE323
+            // K identification transaction, with no recovery write and no drain loop.
             let helloTag = nextCommandTag()
             let transaction = try session.identificationTransaction(tag: helloTag)
-            beginTransaction(.draining)
-            status = "Recovering USB bridge · clearing pending data…"
+            try session.identificationRequestWasSent()
+            beginTransaction(.identification) // arms a finite submission timeout
             lastTransportError = nil
-            sendRecoveryAndDrain(
-                CM170Protocol.endDownloadCommand(tag: recoveryTag),
-                on: device,
-                generation: transactionGeneration
-            ) { [weak self] in
-                guard let self else { return }
-                do {
-                    try self.session.identificationRequestWasSent()
-                    self.transactionKind = .identification
-                    self.transactionTimeout?.invalidate()
-                    let generation = self.transactionGeneration
-                    self.transactionTimeout = self.scheduleTimer(withTimeInterval: 6.0, repeats: false) { [weak self] _ in
-                        Task { @MainActor in
-                            guard let self, self.transactionGeneration == generation, self.transactionKind != nil else { return }
-                            self.failTransaction("Timed out while submitting K/hello HID reports. Last stage: \(self.lastTransportStage).")
-                        }
-                    }
-                    self.status = "USB buffer cleared · identifying CM-170…"
-                    self.send(transaction, to: device)
-                } catch {
-                    self.failTransaction(error.localizedDescription)
-                }
-            }
+            status = "Identifying CM-170…"
+            send(transaction, to: device)
         } catch {
             failTransaction(error.localizedDescription)
         }

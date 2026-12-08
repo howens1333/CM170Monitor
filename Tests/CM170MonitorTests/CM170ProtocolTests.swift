@@ -49,8 +49,9 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertThrowsError(try CM170Protocol.decodeMeasurement(measurementFrame(tag: 2), expectedTag: 3))
         XCTAssertThrowsError(try CM170Protocol.decodeMeasurement(measurementFrame(tag: 2, value: 0xFFFF), expectedTag: 2))
     }
-    func testWriteFeatureByteTwoCarriesLength() throws {
-        XCTAssertEqual(try CM170HIDFraming.writeCommandFeaturePayload(commandLength: 7), [0x43, 0x01, 0x07, 0, 0, 0, 0, 0])
+    func testWriteFeatureMatchesHTUSBLayout() throws {
+        // Length low byte lives at header byte 6 (HTUSB_WriteCmd disassembly), not byte 2.
+        XCTAssertEqual(try CM170HIDFraming.writeCommandFeaturePayload(commandLength: 7), [0x43, 0x01, 0, 0, 0, 0, 0x07, 0])
     }
     func testReadFeatureRequests32ByteBuffer() throws {
         XCTAssertEqual(try CM170HIDFraming.readDataFeaturePayload(logicalPayloadLength: 31), [0x43, 0x04, 0x20, 0, 0, 0, 0, 0])

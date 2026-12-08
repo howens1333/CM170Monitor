@@ -15,12 +15,19 @@ enum CM170HIDFraming {
         case readEvent = 0x06
     }
 
-    /// HTUSB_WriteCmd uses 43 01 NN 00 00 00 00 00.
+    /// HTUSB_WriteCmd feature header, verified by disassembling HTUSB.dll
+    /// (HTUSB_WriteCmd @ 0x62001d70): 43 01 00 <len hi> 00 00 <len lo> 00.
+    /// The DLL copies this 8-byte block after a zero report-ID byte; IOKit
+    /// takes the report ID as a separate argument, so it is not included here.
     static func writeCommandFeaturePayload(commandLength: Int) throws -> [UInt8] {
         guard (1...0xFF).contains(commandLength) else {
             throw CM170HIDFramingError.invalidCommandLength(commandLength)
         }
-        return [0x43, Operation.writeCommand.rawValue, UInt8(commandLength), 0, 0, 0, 0, 0]
+        return [
+            0x43, Operation.writeCommand.rawValue, 0,
+            UInt8((commandLength >> 8) & 0xFF), 0, 0,
+            UInt8(commandLength & 0xFF), 0
+        ]
     }
 
     /// HTUSB_ReadData asks for a count byte plus up to 31 serial bytes.
