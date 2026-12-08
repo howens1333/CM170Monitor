@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     name: Test and build CM170 Monitor
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - name: Check out source
