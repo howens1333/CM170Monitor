@@ -2,8 +2,8 @@ import XCTest
 @testable import CM170Monitor
 
 final class CM170ProtocolTests: XCTestCase {
-    func testIdentificationCommandPayload() {
-        XCTAssertEqual(CM170Protocol.identificationCommand, [0x02, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x03])
+    func testSE323InitializesMeterWithObserved0x50Command() {
+        XCTAssertEqual(CM170Protocol.identificationCommand, [0x02, 0x50, 0x00, 0x00, 0x00, 0x00, 0x03])
     }
 
     func testLivePollCommandIncludesSequence() {
