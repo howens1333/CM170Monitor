@@ -17,6 +17,7 @@ final class CM170HIDMonitor: ObservableObject {
     @Published private(set) var deviceAccessRequirement = "Not determined"
     @Published private(set) var deviceMatchStatus = "No matching callback yet"
     @Published private(set) var deviceDescriptorSummary = "Not detected"
+    @Published private(set) var reportDescriptorDetails = "Not retrieved"
     @Published private(set) var lastTransportStage = "No HID transaction sent"
     let communicationPaused = true
     let communicationPauseReason = "Active USB requests are disabled after repeated IOKit feature-report timeouts."
@@ -265,6 +266,16 @@ final class CM170HIDMonitor: ObservableObject {
         } else {
             deviceAccessRequirement = "Not reported"
         }
+        if let descriptor = IOHIDDeviceGetProperty(
+            device,
+            kIOHIDReportDescriptorKey as CFString
+        ) as? Data {
+            let hex = descriptor.map { String(format: "%02X", $0) }.joined(separator: " ")
+            reportDescriptorDetails = "Report descriptor (\(descriptor.count) bytes): \(hex)"
+        } else {
+            reportDescriptorDetails = "Report descriptor unavailable from IOKit"
+        }
+
         return "Usage page \(usagePage) · usage \(usage) · max input/output/feature reports \(maxInput)/\(maxOutput)/\(maxFeature) bytes"
     }
 
@@ -336,6 +347,7 @@ final class CM170HIDMonitor: ObservableObject {
             "Device requires Input Monitoring: \(deviceAccessRequirement)",
             "Device matching callback: \(deviceMatchStatus)",
             "HID descriptor: \(deviceDescriptorSummary)",
+            "Raw HID report descriptor: \(reportDescriptorDetails)",
             "",
             "Recent HID reports:",
             hidDiagnostics
