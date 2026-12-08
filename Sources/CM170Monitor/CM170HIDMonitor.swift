@@ -148,7 +148,6 @@ final class CM170HIDMonitor: ObservableObject {
 
     private func refreshConnection() {
         guard let manager else { return }
-        updateInputMonitoringPermission()
         let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> ?? []
         guard let device = devices.first else {
             if activeDevice != nil {
