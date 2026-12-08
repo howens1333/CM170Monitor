@@ -28,6 +28,7 @@ final class CM170HIDMonitor: ObservableObject {
     private var manager: IOHIDManager?
     private var discoveryTimer: Timer?
     private var pollTimer: Timer?
+    private var nextChunkTimer: Timer?
     private var transactionTimeout: Timer?
     private var activeDevice: IOHIDDevice?
     private var session = CM170ProtocolSession()
@@ -376,6 +377,8 @@ final class CM170HIDMonitor: ObservableObject {
     func stopLiveMonitoring() {
         pollTimer?.invalidate()
         pollTimer = nil
+        nextChunkTimer?.invalidate()
+        nextChunkTimer = nil
         transactionTimeout?.invalidate()
         transactionTimeout = nil
         drainWaitTimer?.invalidate()
@@ -759,8 +762,24 @@ final class CM170HIDMonitor: ObservableObject {
         }
     }
 
+    private func scheduleNextInputChunk(to device: IOHIDDevice, generation: Int) {
+        guard transactionGeneration == generation, transactionKind != nil else { return }
+        nextChunkTimer?.invalidate()
+        nextChunkTimer = scheduleTimer(withTimeInterval: 0.1, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                guard let self,
+                      self.transactionGeneration == generation,
+                      self.transactionKind != nil else { return }
+                self.nextChunkTimer = nil
+                self.requestNextInputChunk(to: device, generation: generation)
+            }
+        }
+    }
+
     private func requestNextInputChunk(to device: IOHIDDevice, generation: Int) {
         guard transactionGeneration == generation, transactionKind != nil else { return }
+        nextChunkTimer?.invalidate()
+        nextChunkTimer = nil
         do {
             let readStep = ReportStep(
                 type: kIOHIDReportTypeFeature,
@@ -827,7 +846,7 @@ final class CM170HIDMonitor: ObservableObject {
         }
         if bytes.isEmpty {
             if let activeDevice {
-                requestNextInputChunk(to: activeDevice, generation: transactionGeneration)
+                scheduleNextInputChunk(to: activeDevice, generation: transactionGeneration)
             }
             return
         }
@@ -840,11 +859,13 @@ final class CM170HIDMonitor: ObservableObject {
             )
             guard complete else {
                 if let activeDevice {
-                    requestNextInputChunk(to: activeDevice, generation: transactionGeneration)
+                    scheduleNextInputChunk(to: activeDevice, generation: transactionGeneration)
                 }
                 return
             }
 
+            nextChunkTimer?.invalidate()
+            nextChunkTimer = nil
             transactionTimeout?.invalidate()
             transactionTimeout = nil
             responseDeadline = nil
@@ -890,6 +911,8 @@ final class CM170HIDMonitor: ObservableObject {
     private func failTransaction(_ message: String) {
         transactionTimeout?.invalidate()
         transactionTimeout = nil
+        nextChunkTimer?.invalidate()
+        nextChunkTimer = nil
         drainWaitTimer?.invalidate()
         drainWaitTimer = nil
         drainCompletion = nil
@@ -915,6 +938,7 @@ final class CM170HIDMonitor: ObservableObject {
     deinit {
         discoveryTimer?.invalidate()
         pollTimer?.invalidate()
+        nextChunkTimer?.invalidate()
         transactionTimeout?.invalidate()
         drainWaitTimer?.invalidate()
         if let manager {
