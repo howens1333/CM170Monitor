@@ -13,7 +13,7 @@ permissions:
 jobs:
   build:
     name: Build CM170 Monitor
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -27,14 +27,19 @@ jobs:
       - name: Run protocol tests
         run: swift test
 
-      - name: Build release executable
-        run: swift build -c release
+      - name: Build native Apple Silicon release executable
+        run: |
+          swift build -c release --triple arm64-apple-macosx13.0
+          BINARY=".build/arm64-apple-macosx/release/CM170Monitor"
+          test -x "$BINARY"
+          file "$BINARY"
+          lipo -verify_arch arm64 "$BINARY"
 
       - name: Package menu bar app
         run: |
           APP="dist/CM170Monitor.app"
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cp .build/release/CM170Monitor "$APP/Contents/MacOS/CM170Monitor"
+          cp .build/arm64-apple-macosx/release/CM170Monitor "$APP/Contents/MacOS/CM170Monitor"
           cat > "$APP/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
