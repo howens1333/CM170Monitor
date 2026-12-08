@@ -68,6 +68,14 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertTrue(try CM170HIDFraming.appendResponseInputReport(etx, to: &assembled, expectedLength: 32))
         XCTAssertEqual(assembled, frame)
     }
+    func testReassemblesRawStandaloneETX() throws {
+        let frame = helloFrame()
+        let first = [UInt8(0x1F)] + Array(frame.prefix(31))
+        var assembled: [UInt8] = []
+        XCTAssertFalse(try CM170HIDFraming.appendResponseInputReport(first, to: &assembled, expectedLength: 32))
+        XCTAssertTrue(try CM170HIDFraming.appendResponseInputReport([0x03], to: &assembled, expectedLength: 32))
+        XCTAssertEqual(assembled, frame)
+    }
     func testZeroLengthReadDoesNotChangeBuffer() throws {
         var assembled: [UInt8] = []
         XCTAssertFalse(try CM170HIDFraming.appendResponseInputReport([0, 0xFF, 0xFF], to: &assembled, expectedLength: 32))
