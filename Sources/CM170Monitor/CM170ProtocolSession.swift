@@ -87,6 +87,13 @@ struct CM170ProtocolSession {
         return bytes
     }
 
+    /// Cancels an in-flight poll without discarding a successful identification.
+    mutating func cancelLivePoll() {
+        if case .awaitingLiveResponse = state {
+            state = .identified
+        }
+    }
+
     private static func makeTransaction(command: [UInt8], responseLength: Int) throws -> CM170HIDTransaction {
         CM170HIDTransaction(
             writeCommandFeaturePayload: try CM170HIDFraming.writeCommandFeaturePayload(
