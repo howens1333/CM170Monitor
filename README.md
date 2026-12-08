@@ -44,4 +44,14 @@ bash Scripts/build-macos-app.sh
 
 The script runs the protocol tests, builds the release executable, creates an ad-hoc-signed `dist/CM170Monitor.app`, and packages `dist/CM170Monitor-macOS.zip`. On an Apple Silicon Mac, it verifies that the executable contains the `arm64` architecture. The ad-hoc signature is for local use; it is not an Apple Developer ID signature or notarization.
 
-GitHub Actions runs the platform-independent protocol tests first, then builds and packages the macOS app. Pull-request updates run once per commit; stale runs are cancelled to avoid wasting the private repository's included compute allowance.
+### Build on a self-hosted Apple Silicon Mac
+
+For a private repository whose hosted compute allowance is unavailable, the repository also includes **Build CM170 Monitor on self-hosted Mac**:
+
+1. In the repository, open **Settings → Actions → Runners → New self-hosted runner**.
+2. Select **macOS** and **ARM64**. Follow GitHub's on-screen setup commands on the M4 Mac, adding the custom runner label `cm170-build`.
+3. Keep the runner online, then open **Actions → Build CM170 Monitor on self-hosted Mac → Run workflow**.
+
+The workflow runs the same tests and packaging script and uploads the ZIP as an Actions artifact. A self-hosted runner executes the workflow on your own Mac; keep it registered only for repositories and code you trust. **Do not share the temporary runner registration token.**
+
+GitHub Actions runs the platform-independent protocol tests first, then builds and packages the macOS app. Pull-request updates run once per commit; stale runs are cancelled to avoid duplicate compute use.
