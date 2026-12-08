@@ -374,7 +374,7 @@ final class CM170HIDMonitor: ObservableObject {
             // Default first contact is deliberately minimal: exactly the SE323
             // K identification transaction, with no recovery write and no drain loop.
             // The original SE323 application sends K with a zero tag.
-            let transaction = try session.identificationTransaction(tag: 0)
+            let transaction = try session.identificationTransaction()
             try session.identificationRequestWasSent()
             beginTransaction(.identification) // arms a finite submission timeout
             lastTransportError = nil
