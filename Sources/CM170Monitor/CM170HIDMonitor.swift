@@ -615,7 +615,7 @@ final class CM170HIDMonitor: ObservableObject {
                 bytes: transaction.readDataFeaturePayload,
                 stage: "Requesting first STX…ETX frame chunk"
             )
-        ])
+        ]
         sendReportStep(steps, at: 0, to: device, generation: transactionGeneration)
     }
 
