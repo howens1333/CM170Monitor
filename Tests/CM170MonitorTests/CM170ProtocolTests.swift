@@ -118,7 +118,7 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertTrue(assembled.isEmpty)
     }
     func testIdentificationCommandUsesZeroTag() {
-        XCTAssertEqual(CM170Protocol.identificationCommand(tag: 0), [0x02, 0x4B, 0, 0, 0, 0, 0x03])
+        XCTAssertEqual(CM170Protocol.identificationCommand(), [0x02, 0x4B, 0, 0, 0, 0, 0x03])
     }
     func testSessionRequiresHelloBeforeLivePoll() throws {
         var state = CM170ProtocolSession()
