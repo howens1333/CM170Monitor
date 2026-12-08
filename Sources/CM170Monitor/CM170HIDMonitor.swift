@@ -436,7 +436,7 @@ final class CM170HIDMonitor: ObservableObject {
                 guard let self, self.transactionGeneration == generation else { return }
                 guard result == kIOReturnSuccess else {
                     self.failTransaction(
-                        "HID report stage ‘\\(step.stage)’ failed (IOKit error \\(result))."
+                        "HID report stage ‘\(step.stage)’ failed (IOKit error \\(result))."
                     )
                     return
                 }
@@ -462,12 +462,12 @@ final class CM170HIDMonitor: ObservableObject {
             retainedRequest.toOpaque()
         )
 
-        // The callback is delivered only when IOKit accepted the async request.
-        // On an immediate submission error, release our retained context here.
+        // On an immediate submission error, no completion callback is pending,
+        // so release the retained callback context here.
         guard result == kIOReturnSuccess else {
             _ = retainedRequest.takeRetainedValue()
             failTransaction(
-                "Could not submit HID report stage ‘\\(step.stage)’ (IOKit error \\(result))."
+                "Could not submit HID report stage ‘\(step.stage)’ (IOKit error \\(result))."
             )
             return
         }

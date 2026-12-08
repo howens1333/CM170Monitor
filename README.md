@@ -20,9 +20,9 @@ The app uses Apple's native IOKit HID APIs to monitor the CM-170's USB HID ident
 
 USB protocol work is still under validation. The observed HID input packet is 32 bytes total: a one-byte payload-count prefix (`0x1F`) followed by a 31-byte logical device payload. The HTUSB example calls `HTUSB_ReadData(32, buffer)`; the macOS implementation now requests that same 32-byte transfer size while the parser separately validates the 31-byte logical payload.
 
-**Active USB communication is currently disabled in this development build** after repeated IOKit Feature-report timeouts coincided with system input-device freezes. The app can still show passive USB enumeration information, but it does not send meter commands. SPL decoding has not been verified against the meter LCD and must not be treated as a measurement. Demo readings are simulated and must not be treated as measurements.
+**Active USB communication is currently disabled in this development build** after repeated IOKit Feature-report timeouts coincided with system input-device freezes. The app can still show passive USB enumeration information, but it does not send meter commands. When communication is eventually re-enabled, each report write will use IOKit's completion-callback API with a 500 ms timeout and the three reports will be sent in sequence. This avoids the previous synchronous, unbounded write call, but does not guarantee that a faulty device or USB hub cannot disrupt the bus.
 
-The app currently labels decoded samples A/Slow because the SE323 status-bit polarity for weighting and response mode has not been conclusively mapped. The first version intentionally does not send the separate Q resynchronization command or any stored-memory/clock-setting commands.
+SPL field offsets, scaling, and status-bit mapping have not been verified against the meter LCD. Raw USB payloads are not treated as SPL measurements and are not saved as readings. Demo readings are simulated and must not be treated as measurements.
 
 ## Scheduling and installation
 

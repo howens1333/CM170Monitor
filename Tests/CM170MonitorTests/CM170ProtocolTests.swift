@@ -200,6 +200,7 @@ final class CM170ProtocolTests: XCTestCase {
         let poll = try session.livePollTransaction(sequence: 0x31)
         XCTAssertEqual(poll.outputCommandPayload, [0x07, 0x02, 0x41, 0x00, 0x00, 0x00, 0x31, 0x03])
         XCTAssertEqual(poll.expectedResponseLength, 31)
+        XCTAssertEqual(poll.readDataFeaturePayload, [0x43, 0x04, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00])
     }
 
     func testSessionRejectsInvalidIdentificationAndDoesNotEnablePolling() throws {
