@@ -6,7 +6,7 @@ A lightweight macOS menu bar utility for collecting Galaxy Audio CM-170 sound-le
 
 - Native menu-bar controls for starting/stopping sessions and exporting today's report.
 - Local newline-delimited JSON storage in `~/Library/Application Support/CM170 Monitor/Readings`.
-- Excel workbook export with Date, Timestamp, dBA, and a Key Metrics panel.
+- Excel workbook export with Date, Timestamp, level in dB, per-reading weighting, and a Key Metrics panel.
 - Raw CSV export for analysis.
 - Sunday recording window: 7:00 AM–12:15 PM (local Mac time).
 - Optional LaunchAgent installation, only when explicitly requested from the menu.
