@@ -35,7 +35,7 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertEqual(CM170Protocol.nextTag(after: 0x02), 0x04)
         XCTAssertEqual(CM170Protocol.nextTag(after: 0xFF), 0x00)
     }
-    func testHelloFrameEnvelopeAndModelSignature() throws {
+    func testHelloFrameEnvelopeAndIdentificationSignature() throws {
         XCTAssertNoThrow(try CM170Protocol.validateIdentificationResponse(helloFrame()))
     }
     func testHelloRejectsMeasurementEnvelope() {
@@ -78,7 +78,7 @@ final class CM170ProtocolTests: XCTestCase {
     }
     func testOutputCarriesKCommandFrame() throws {
         XCTAssertEqual(
-            try CM170HIDFraming.outputCommandPayload(CM170Protocol.identificationCommand(tag: 0)),
+            try CM170HIDFraming.outputCommandPayload(CM170Protocol.identificationCommand()),
             [0x07, 0x02, 0x4B, 0, 0, 0, 0, 0x03]
         )
     }
@@ -95,7 +95,7 @@ final class CM170ProtocolTests: XCTestCase {
         )
     }
     func testReassemblesSeparateETX() throws {
-        let frame = helloFrame()
+        let frame = measurementFrame(tag: 0x2A)
         let first = [UInt8(0x1F)] + Array(frame.prefix(31))
         let etx: [UInt8] = [0x01, 0x03, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
         var assembled: [UInt8] = []
@@ -105,7 +105,7 @@ final class CM170ProtocolTests: XCTestCase {
         XCTAssertEqual(assembled, frame)
     }
     func testReassemblesRawStandaloneETX() throws {
-        let frame = helloFrame()
+        let frame = measurementFrame(tag: 0x2A)
         let first = [UInt8(0x1F)] + Array(frame.prefix(31))
         var assembled: [UInt8] = []
         XCTAssertFalse(try CM170HIDFraming.appendResponseInputReport(first, to: &assembled, expectedLength: 32))
