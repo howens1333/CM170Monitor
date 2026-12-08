@@ -103,9 +103,10 @@ final class CM170ProtocolTests: XCTestCase {
         )
     }
 
-    func testReadDataFeaturePayloadMatchesHTUSBHeader() throws {
+    func testReadDataFeaturePayloadIncludesHTUSBCountPrefixInRequestedLength() throws {
+        // HTUSB_ReadData(32, buffer) receives one prefix byte plus 31 payload bytes.
         XCTAssertEqual(
-            try CM170HIDFraming.readDataFeaturePayload(responseLength: 32),
+            try CM170HIDFraming.readDataFeaturePayload(logicalPayloadLength: 31),
             [0x43, 0x04, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00]
         )
     }
@@ -173,7 +174,7 @@ final class CM170ProtocolTests: XCTestCase {
 
         let transaction = try session.identificationTransaction()
         XCTAssertEqual(transaction.expectedResponseLength, 31)
-        XCTAssertEqual(transaction.readDataFeaturePayload, [0x43, 0x04, 0x1F, 0x00, 0x00, 0x00, 0x00, 0x00])
+        XCTAssertEqual(transaction.readDataFeaturePayload, [0x43, 0x04, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00])
         XCTAssertEqual(transaction.outputCommandPayload, [0x07, 0x02, 0x4B, 0x00, 0x00, 0x00, 0x00, 0x03])
 
         try session.identificationRequestWasSent()

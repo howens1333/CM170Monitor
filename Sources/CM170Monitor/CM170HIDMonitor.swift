@@ -15,7 +15,7 @@ final class CM170HIDMonitor: ObservableObject {
     @Published private(set) var hidDiagnostics = "No HID input callbacks observed"
     @Published private(set) var inputMonitoringPermission = "Unknown"
     @Published private(set) var deviceAccessRequirement = "Not determined"
-    @Published private(set) var deviceOpenStatus = "Not yet matched"
+    @Published private(set) var deviceMatchStatus = "No matching callback yet"
     @Published private(set) var deviceDescriptorSummary = "Not detected"
     @Published private(set) var lastTransportStage = "No HID transaction sent"
     let communicationPaused = true
@@ -88,8 +88,8 @@ final class CM170HIDMonitor: ObservableObject {
             Unmanaged.passUnretained(self).toOpaque()
         )
 
-        // These callbacks report the actual per-device open result and hot-plug
-        // lifecycle. A nonempty device set alone does not prove IOHIDDeviceOpen succeeded.
+        // These callbacks report device matching and hot-plug lifecycle.
+        // The matching callback result is not treated as a separate IOHIDDeviceOpen result.
         IOHIDManagerRegisterDeviceMatchingCallback(
             newManager,
             { context, result, _, device in
@@ -157,7 +157,7 @@ final class CM170HIDMonitor: ObservableObject {
             isIdentified = false
             productName = "CM-170"
             deviceAccessRequirement = "Not detected"
-            deviceOpenStatus = "Not present"
+            deviceMatchStatus = "No matching callback yet"
             deviceDescriptorSummary = "Not detected"
             status = "CM-170 not detected"
             return
@@ -172,7 +172,7 @@ final class CM170HIDMonitor: ObservableObject {
         isConnected = true
         deviceDescriptorSummary = describeDevice(device)
         if activeDevice == nil {
-            status = "USB device enumerated · waiting for IOKit open result"
+            status = "USB device enumerated · waiting for matching callback"
         }
     }
 
@@ -181,9 +181,9 @@ final class CM170HIDMonitor: ObservableObject {
         productName = name.flatMap { $0.isEmpty ? nil : $0 } ?? "CM-170"
         isConnected = true
         deviceDescriptorSummary = describeDevice(device)
-        deviceOpenStatus = result == kIOReturnSuccess
-            ? "Opened successfully (IOKit 0)"
-            : "Open failed (IOKit \(result))"
+        deviceMatchStatus = result == kIOReturnSuccess
+            ? "Match callback succeeded (IOKit 0)"
+            : "Match callback failed (IOKit \(result))"
 
         guard result == kIOReturnSuccess else {
             if let currentDevice = self.activeDevice,
@@ -223,7 +223,7 @@ final class CM170HIDMonitor: ObservableObject {
         session.deviceDisconnected()
         isConnected = false
         isIdentified = false
-        deviceOpenStatus = "Removed (IOKit \(result))"
+        deviceMatchStatus = "Removed (IOKit \(result))"
         deviceAccessRequirement = "Not detected"
         deviceDescriptorSummary = "Not detected"
         lastResponse = "No protocol response yet"
@@ -255,6 +255,8 @@ final class CM170HIDMonitor: ObservableObject {
         let usagePage = number("PrimaryUsagePage")
         let usage = number("PrimaryUsage")
         let maxInput = number("MaxInputReportSize")
+        let maxOutput = number("MaxOutputReportSize")
+        let maxFeature = number("MaxFeatureReportSize")
         if let requiresTCC = IOHIDDeviceGetProperty(
             device,
             "RequiresTCCAuthorization" as CFString
@@ -263,7 +265,7 @@ final class CM170HIDMonitor: ObservableObject {
         } else {
             deviceAccessRequirement = "Not reported"
         }
-        return "Usage page \(usagePage) · usage \(usage) · max input report \(maxInput) bytes"
+        return "Usage page \(usagePage) · usage \(usage) · max input/output/feature reports \(maxInput)/\(maxOutput)/\(maxFeature) bytes"
     }
 
     /// Sends the known SE323 K identification request. This is deliberately
@@ -332,7 +334,7 @@ final class CM170HIDMonitor: ObservableObject {
             "Communication pause reason: \(communicationPauseReason)",
             "Input Monitoring permission: \(inputMonitoringPermission)",
             "Device requires Input Monitoring: \(deviceAccessRequirement)",
-            "IOHIDDeviceOpen result: \(deviceOpenStatus)",
+            "Device matching callback: \(deviceMatchStatus)",
             "HID descriptor: \(deviceDescriptorSummary)",
             "",
             "Recent HID reports:",

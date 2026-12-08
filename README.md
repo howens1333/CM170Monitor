@@ -18,18 +18,9 @@ A lightweight macOS menu bar utility for collecting Galaxy Audio CM-170 sound-le
 
 The app uses Apple's native IOKit HID APIs to monitor the CM-170's USB HID identity (VID `0x04D9`, PID `0xE000`). It reports whether the matching device is present and reconnects automatically when it appears or disappears.
 
-When the meter is connected, choose **Identify & Start Live Monitoring** in the menu. The app then:
+USB protocol work is still under validation. The observed HID input packet is 32 bytes total: a one-byte payload-count prefix (`0x1F`) followed by a 31-byte logical device payload. The HTUSB example calls `HTUSB_ReadData(32, buffer)`; the macOS implementation now requests that same 32-byte transfer size while the parser separately validates the 31-byte logical payload.
 
-1. Sends the SE323 K identification transaction.
-2. Validates the response markers and the `323` model signature.
-3. Starts repeated A live-poll transactions with an incrementing sequence byte.
-4. Reassembles the 32-byte logical response and validates its markers and echoed sequence.
-5. Decodes the candidate SPL word as an unsigned big-endian value scaled by 0.1 dB.
-6. Updates the current live reading; readings are persisted only while a recording session is active and demo mode is off.
-
-The macOS transport uses IOKit report ID 0 as a separate API argument (the inspected descriptor declares no report IDs), with the Windows HID report-ID placeholder omitted from the data buffers. The feature/output payload sizes and ordering follow the statically reconstructed HTUSB implementation.
-
-**Hardware validation is still outstanding.** The new transport compiles and is connected to the app, but it has not yet been exercised against the physical meter. The identification handshake, report-ID translation, physical report lengths, and live SPL values still need to be confirmed on the target Mac. Compare the displayed value against the meter LCD before relying on saved readings for any formal report. A detected USB device alone is not proof that the meter has been identified. Demo readings are simulated and must not be treated as measurements.
+**Active USB communication is currently disabled in this development build** after repeated IOKit Feature-report timeouts coincided with system input-device freezes. The app can still show passive USB enumeration information, but it does not send meter commands. SPL decoding has not been verified against the meter LCD and must not be treated as a measurement. Demo readings are simulated and must not be treated as measurements.
 
 The app currently labels decoded samples A/Slow because the SE323 status-bit polarity for weighting and response mode has not been conclusively mapped. The first version intentionally does not send the separate Q resynchronization command or any stored-memory/clock-setting commands.
 

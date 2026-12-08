@@ -9,6 +9,7 @@ enum CM170HIDFraming {
     static let reportID: UInt32 = 0
     static let featureReportLength = 8
     static let outputReportLength = 8
+    static let inputPacketLengthPrefixSize = 1
 
     enum Operation: UInt8 {
         case writeCommand = 0x01
@@ -33,15 +34,18 @@ enum CM170HIDFraming {
     }
 
     /// Feature-report payload used by HTUSB_ReadData.
-    static func readDataFeaturePayload(responseLength: Int) throws -> [UInt8] {
-        // The HTUSB read-data selector stores the requested byte count in
-        // header byte 2. Reject larger values rather than guessing at
-        // undocumented extended-length fields.
-        guard (1...0xFF).contains(responseLength) else {
-            throw CM170HIDFramingError.invalidResponseLength(responseLength)
+    ///
+    /// HTUSB_ReadData(dwSize, pBuf) takes the total read-buffer size. The
+    /// first byte of that buffer is the HTUSB packet's payload-count prefix,
+    /// followed by the logical device payload. The observed CM-170 report is
+    /// therefore 32 bytes total: one count byte plus 31 data bytes.
+    static func readDataFeaturePayload(logicalPayloadLength: Int) throws -> [UInt8] {
+        guard (1...0xFE).contains(logicalPayloadLength) else {
+            throw CM170HIDFramingError.invalidResponseLength(logicalPayloadLength)
         }
+        let requestedBufferLength = logicalPayloadLength + inputPacketLengthPrefixSize
         return [
-            0x43, Operation.readData.rawValue, UInt8(responseLength),
+            0x43, Operation.readData.rawValue, UInt8(requestedBufferLength),
             0x00, 0x00, 0x00, 0x00, 0x00
         ]
     }

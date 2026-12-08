@@ -94,7 +94,7 @@ struct CM170ProtocolSession {
             ),
             outputCommandPayload: try CM170HIDFraming.outputCommandPayload(command),
             readDataFeaturePayload: try CM170HIDFraming.readDataFeaturePayload(
-                responseLength: responseLength
+                logicalPayloadLength: responseLength
             ),
             expectedResponseLength: responseLength
         )
