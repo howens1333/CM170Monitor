@@ -17,6 +17,7 @@ concurrency:
 jobs:
   build:
     name: Test and build CM170 Monitor
+    # macos-latest is the Apple Silicon arm64 runner image.
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -25,69 +26,13 @@ jobs:
 
       - name: Show toolchain
         run: |
+          sw_vers
           xcodebuild -version
           swift --version
           uname -m
 
-      - name: Test protocol framing and session logic
-        run: |
-          CORE="/tmp/cm170-protocol-tests"
-          mkdir -p "$CORE/Sources/CM170Core" "$CORE/Tests/CM170CoreTests"
-          cp Sources/CM170Monitor/CM170HIDFraming.swift "$CORE/Sources/CM170Core/"
-          cp Sources/CM170Monitor/CM170Protocol.swift "$CORE/Sources/CM170Core/"
-          cp Sources/CM170Monitor/CM170ProtocolSession.swift "$CORE/Sources/CM170Core/"
-          sed 's/@testable import CM170Monitor/@testable import CM170Core/' Tests/CM170MonitorTests/CM170ProtocolTests.swift > "$CORE/Tests/CM170CoreTests/CM170ProtocolTests.swift"
-          cat > "$CORE/Package.swift" <<'PACKAGE'
-          // swift-tools-version: 5.9
-          import PackageDescription
-          let package = Package(
-              name: "CM170Core",
-              products: [.library(name: "CM170Core", targets: ["CM170Core"])],
-              targets: [
-                  .target(name: "CM170Core"),
-                  .testTarget(name: "CM170CoreTests", dependencies: ["CM170Core"])
-              ]
-          )
-          PACKAGE
-          swift test --package-path "$CORE"
-
-      - name: Run full package tests
-        run: swift test
-
-      - name: Build release executable
-        run: swift build -c release
-
-      - name: Package menu bar app
-        run: |
-          APP="dist/CM170Monitor.app"
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cp .build/release/CM170Monitor "$APP/Contents/MacOS/CM170Monitor"
-          cat > "$APP/Contents/Info.plist" <<PLIST
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleName</key><string>CM170 Monitor</string>
-            <key>CFBundleDisplayName</key><string>CM170 Monitor</string>
-            <key>CFBundleIdentifier</key><string>com.howens1333.cm170monitor</string>
-            <key>CFBundleExecutable</key><string>CM170Monitor</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>0.2.0</string>
-            <key>CFBundleVersion</key><string>${GITHUB_RUN_NUMBER}</string>
-            <key>LSMinimumSystemVersion</key><string>13.0</string>
-            <key>LSUIElement</key><true/>
-            <key>NSHighResolutionCapable</key><true/>
-            <key>NSPrincipalClass</key><string>NSApplication</string>
-          </dict>
-          </plist>
-          PLIST
-          printf 'APPL????' > "$APP/Contents/PkgInfo"
-          plutil -lint "$APP/Contents/Info.plist"
-          test -x "$APP/Contents/MacOS/CM170Monitor"
-          codesign --force --deep --sign - "$APP"
-          codesign --verify --deep --strict "$APP"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" dist/CM170Monitor-macOS.zip
-          unzip -l dist/CM170Monitor-macOS.zip
+      - name: Test, build, and package app
+        run: bash Scripts/build-macos-app.sh
 
       - name: Upload app
         uses: actions/upload-artifact@v4
