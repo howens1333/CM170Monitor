@@ -66,6 +66,32 @@ final class CM170HIDMonitor: ObservableObject {
         case live(sequence: UInt8)
     }
 
+    private struct ReportStep {
+        let type: IOHIDReportType
+        let bytes: [UInt8]
+        let stage: String
+    }
+
+    private final class ReportWriteRequest {
+        let buffer: UnsafeMutablePointer<UInt8>
+        let length: CFIndex
+        let completion: (IOReturn) -> Void
+
+        init(bytes: [UInt8], completion: @escaping (IOReturn) -> Void) {
+            let storage = UnsafeMutablePointer<UInt8>.allocate(capacity: max(1, bytes.count))
+            if !bytes.isEmpty {
+                storage.initialize(from: bytes, count: bytes.count)
+            }
+            self.buffer = storage
+            self.length = CFIndex(bytes.count)
+            self.completion = completion
+        }
+
+        deinit {
+            buffer.deallocate()
+        }
+    }
+
     init(store: SPLDataStore? = nil) {
         self.store = store
         startMonitoring()
