@@ -229,7 +229,7 @@ final class CM170HIDMonitor: ObservableObject {
         IOHIDManagerScheduleWithRunLoop(
             newManager,
             CFRunLoopGetMain(),
-            CFRunLoopMode.commonModes.rawValue
+            CFRunLoopMode.defaultMode.rawValue
         )
 
 
@@ -940,7 +940,7 @@ final class CM170HIDMonitor: ObservableObject {
             IOHIDDeviceUnscheduleFromRunLoop(
                 device,
                 CFRunLoopGetMain(),
-                CFRunLoopMode.commonModes.rawValue
+                CFRunLoopMode.defaultMode.rawValue
             )
         }
         if let buffer = inputReportBuffer {
@@ -960,7 +960,7 @@ final class CM170HIDMonitor: ObservableObject {
             IOHIDManagerUnscheduleFromRunLoop(
                 manager,
                 CFRunLoopGetMain(),
-                CFRunLoopMode.commonModes.rawValue
+                CFRunLoopMode.defaultMode.rawValue
             )
             IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
         }
