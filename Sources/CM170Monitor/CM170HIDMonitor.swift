@@ -80,7 +80,11 @@ final class CM170HIDMonitor: ObservableObject {
         init(bytes: [UInt8], completion: @escaping (IOReturn) -> Void) {
             let storage = UnsafeMutablePointer<UInt8>.allocate(capacity: max(1, bytes.count))
             if !bytes.isEmpty {
-                storage.initialize(from: bytes, count: bytes.count)
+                bytes.withUnsafeBufferPointer { source in
+                    if let baseAddress = source.baseAddress {
+                        storage.initialize(from: baseAddress, count: bytes.count)
+                    }
+                }
             }
             self.buffer = storage
             self.length = CFIndex(bytes.count)
