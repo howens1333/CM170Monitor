@@ -118,8 +118,8 @@ final class CM170HIDMonitor: ObservableObject {
             Unmanaged.passUnretained(self).toOpaque()
         )
 
-        // Menus and popovers run the main loop in tracking modes as well as
-        // default mode. Common modes keep HID input flowing while the menu is open.
+        // Restore the run-loop mode used by the earlier build that delivered
+        // actual HID input reports. Test this independently from protocol framing.
         IOHIDManagerScheduleWithRunLoop(
             newManager,
             CFRunLoopGetMain(),
@@ -273,7 +273,7 @@ final class CM170HIDMonitor: ObservableObject {
         IOHIDDeviceScheduleWithRunLoop(
             device,
             CFRunLoopGetMain(),
-            CFRunLoopMode.commonModes.rawValue
+            CFRunLoopMode.defaultMode.rawValue
         )
     }
 
@@ -284,7 +284,7 @@ final class CM170HIDMonitor: ObservableObject {
             IOHIDDeviceUnscheduleFromRunLoop(
                 device,
                 CFRunLoopGetMain(),
-                CFRunLoopMode.commonModes.rawValue
+                CFRunLoopMode.defaultMode.rawValue
             )
         }
         if let buffer = inputReportBuffer {
