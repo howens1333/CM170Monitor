@@ -69,12 +69,6 @@ struct MenuContentView: View {
                 } label: {
                     Label("Identify Meter", systemImage: "checkmark.seal")
                 }
-                Button {
-                    hardware.identifyMeter(withRecovery: true)
-                } label: {
-                    Label("Recover & Identify (sends q first)", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .help("Use only if plain Identify gets no reply. Sends q to leave logger-download mode, drains stale data, then sends K.")
             }
         }
 
