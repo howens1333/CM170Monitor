@@ -101,6 +101,86 @@ final class CM170HIDMonitor: ObservableObject {
         self.store = store
     }
 
+    var copyableDiagnostics: String {
+        [
+            "CM170 Monitor Diagnostics",
+            "Status: \(status)",
+            "Connected: \(isConnected)",
+            "Identified: \(isIdentified)",
+            "Monitoring: \(isMonitoring)",
+            "Device: \(productName)",
+            "Last response: \(lastResponse)",
+            "USB error: \(lastTransportError ?? "None")",
+            "Manager open: \(managerOpenStatus)",
+            "Device access requirement: \(deviceAccessRequirement)",
+            "Device match: \(deviceMatchStatus)",
+            "Device: \(deviceDescriptorSummary)",
+            reportDescriptorDetails,
+            "Last transport stage: \(lastTransportStage)",
+            "Input callbacks: \(inputCallbackCount)",
+            "Recent reports:",
+            hidDiagnostics
+        ].joined(separator: "\n")
+    }
+
+    func startLiveMonitoring() {
+        guard isConnected, isIdentified, let device = activeDevice else {
+            status = "Identify the meter before starting live monitoring"
+            return
+        }
+        guard !communicationPaused else {
+            status = communicationPauseReason
+            return
+        }
+        guard !isMonitoring else { return }
+        isMonitoring = true
+        status = "Live monitoring started"
+        pollTimer?.invalidate()
+        requestLiveMeasurement(from: device)
+        pollTimer = scheduleTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isMonitoring,
+                      self.transactionKind == nil,
+                      let activeDevice = self.activeDevice else { return }
+                self.requestLiveMeasurement(from: activeDevice)
+            }
+        }
+    }
+
+    func stopLiveMonitoring() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+        if case .live = transactionKind {
+            transactionTimeout?.invalidate()
+            transactionTimeout = nil
+            nextChunkTimer?.invalidate()
+            nextChunkTimer = nil
+            responseDeadline = nil
+            responseBuffer.removeAll()
+            transactionGeneration &+= 1
+            transactionKind = nil
+            session.cancelLivePoll()
+        }
+        isMonitoring = false
+        if isConnected {
+            status = isIdentified ? "Meter identified · live monitoring stopped" : "Meter connected"
+        }
+    }
+
+    private func requestLiveMeasurement(from device: IOHIDDevice) {
+        guard isMonitoring, transactionKind == nil else { return }
+        do {
+            let sequence = liveSequence
+            let transaction = try session.livePollTransaction(sequence: sequence)
+            try session.livePollRequestWasSent(sequence: sequence)
+            liveSequence = CM170Protocol.nextTag(after: sequence)
+            beginTransaction(.live(sequence: sequence))
+            send(transaction, to: device)
+        } catch {
+            failTransaction(error.localizedDescription)
+        }
+    }
+
     private func startMonitoring() {
         let newManager = IOHIDManagerCreate(
             kCFAllocatorDefault,
